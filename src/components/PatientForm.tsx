@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { GROUPS, ageLabel, formatCpf, onlyDigits, type GroupKey, type Patient } from "@/lib/acs";
+import { GROUPS, ageLabel, ageMonths, formatCpf, onlyDigits, type GroupKey, type Patient } from "@/lib/acs";
 
 type Props = { initial?: Patient; onSubmit: (p: Omit<Patient, "id" | "vacinas">) => void; submitLabel: string };
 
@@ -23,7 +23,8 @@ export function PatientForm({ initial, onSubmit, submitLabel }: Props) {
     if (onlyDigits(f.cpf).length !== 11) return setErr("CPF deve ter 11 dígitos.");
     setErr(null);
     onSubmit({
-      ...f, nome: f.nome.trim().slice(0, 120), condicoes: f.condicoes.slice(0, 2000), grupos,
+      ...f, nome: f.nome.trim().slice(0, 120), condicoes: f.condicoes.slice(0, 2000),
+      grupos: ageMonths(f.nascimento) <= 24 && !grupos.includes("crianca") ? [...grupos, "crianca"] : grupos,
       gestante: grupos.includes("gestante") ? gest : undefined,
       cuidados: grupos.includes("acamado") || grupos.includes("domiciliado") ? cuid : undefined,
     });

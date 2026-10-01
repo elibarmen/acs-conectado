@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CheckCircle2, Circle, Trash2, Bell } from "lucide-react";
-import { fmtDate, todayISO, uid, update, useAcs } from "@/lib/acs";
+import { ativos, fmtDate, todayISO, uid, update, useAcs } from "@/lib/acs";
 
 export const Route = createFileRoute("/tarefas")({
   head: () => ({
@@ -38,7 +38,7 @@ function Tarefas() {
         <div className="grid gap-3 sm:grid-cols-3">
           <select className="input" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
             <option value="">Geral da área</option>
-            {s.patients.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+            {ativos(s).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
           </select>
           <input type="date" className="input" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
           <input type="time" className="input" value={hora} onChange={(e) => setHora(e.target.value)} />

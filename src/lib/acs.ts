@@ -26,7 +26,17 @@ export type Patient = {
   cuidados?: { observacoes?: string | undefined; frequencia?: string | undefined } | undefined;
   condicoes?: string | undefined;
   vacinas: Record<string, string>;
+  /** Preenchido quando o paciente se mudou da microárea. */
+  saida?: { data: string; motivo?: string | undefined } | undefined;
+  gestacoesEncerradas?: GestacaoEncerrada[] | undefined;
 };
+export type DesfechoGestacao = "finalizada" | "antecipada" | "interrompida";
+export const DESFECHO_LABEL: Record<DesfechoGestacao, string> = {
+  finalizada: "Parto a termo (finalizada)",
+  antecipada: "Parto antecipado / prematuro",
+  interrompida: "Gestação interrompida (perda)",
+};
+export type GestacaoEncerrada = { data: string; tipo: DesfechoGestacao; motivo?: string | undefined; dpp?: string | undefined; semanas?: number | null | undefined };
 export type Profissional = "medico" | "enfermeiro" | "dentista";
 export const PROF_LABEL: Record<Profissional, string> = { medico: "Médico(a)", enfermeiro: "Enfermeiro(a)", dentista: "Dentista" };
 export type StatusConsulta = "realizada" | "agendada" | "falta";
@@ -122,7 +132,19 @@ export const ageLabel = (iso: string) => {
   return m <= 24 ? `${m} ${m === 1 ? "mês" : "meses"}` : `${Math.floor(m / 12)} anos`;
 };
 export const fmtDate = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "—");
-export const isChild = (p: Patient) => p.grupos.includes("crianca") || ageMonths(p.nascimento) <= 24;
+/** Criança só pertence ao grupo enquanto tiver até 24 meses; depois sai automaticamente para o histórico. */
+export const isChild = (p: Patient) => ageMonths(p.nascimento) <= 24;
+export const hasGroup = (p: Patient, g: GroupKey) => (g === "crianca" ? isChild(p) : p.grupos.includes(g));
+export const visibleGroups = (p: Patient) => GROUPS.map((g) => g.key).filter((g) => hasGroup(p, g));
+/** Pacientes ativos na microárea (não mudaram). */
+export const ativos = (s: State) => s.patients.filter((p) => !p.saida);
+export const criancasEgressas = (s: State) =>
+  s.patients.filter((p) => !isChild(p) && p.grupos.includes("crianca"));
+export const dataQueCompletou24m = (p: Patient) => {
+  const d = new Date(p.nascimento + "T00:00:00");
+  d.setMonth(d.getMonth() + 25);
+  return d.toISOString().slice(0, 10);
+};
 export const sameMonth = (iso: string) => iso.slice(0, 7) === todayISO().slice(0, 7);
 export const onlyDigits = (s = "") => s.replace(/\D/g, "");
 export const waLink = (phone: string | undefined, text: string) => {
@@ -189,9 +211,9 @@ export type Alerta = { id: string; nivel: "critico" | "aviso"; titulo: string; d
 export function computeAlerts(s: State): Alerta[] {
   const out: Alerta[] = [];
   const today = todayISO();
-  for (const p of s.patients) {
+  for (const p of ativos(s)) {
     const cs = s.consultas.filter((c) => c.patientId === p.id);
-    if (isChild(p) && ageMonths(p.nascimento) <= 24) {
+    if (isChild(p)) {
       if (!cs.some((c) => c.status === "realizada" && sameMonth(c.data)))
         out.push({ id: "m" + p.id, nivel: "critico", titulo: `${p.nome.split(" ")[0]} sem consulta neste mês`, detalhe: `Criança de ${ageLabel(p.nascimento)} — meta: 1 consulta/mês`, patientId: p.id });
       const atrasadas = VACINAS.filter((v) => v.meses <= ageMonths(p.nascimento) && !p.vacinas[v.id]);

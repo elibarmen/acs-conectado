@@ -223,3 +223,11 @@ function NovaConsulta({ patientId }: { patientId: string }) {
     </div>
   );
 }
+
+function Meta({ ok, txt }: { ok: boolean; txt: string }) {
+  return (
+    <li className={`flex items-center gap-2 font-semibold ${ok ? "text-success" : "text-destructive"}`}>
+      {ok ? <Check className="h-4 w-4 shrink-0" /> : <X className="h-4 w-4 shrink-0" />}{txt}
+    </li>
+  );
+}

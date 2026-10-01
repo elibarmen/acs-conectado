@@ -73,7 +73,7 @@ function Grupos() {
                       onChange={() => update((st) => ({ ...st, grupos: st.grupos.map((x) => (x.id === g.id ? { ...x, participantes: on ? x.participantes.filter((i) => i !== p.id) : [...x.participantes, p.id] } : x)) }))} />
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">{p.nome}</span>
                     {on && p.contato && (
-                      <a href={waLink(p.contato, msg(g, p.nome.split(" ")[0]))} target="_blank" rel="noreferrer" className="btn-whatsapp min-h-9 shrink-0 px-3 text-xs">
+                      <a href={waLink(p.contato, msg(g, p.nome.split(" ")[0] ?? p.nome))} target="_blank" rel="noreferrer" className="btn-whatsapp min-h-9 shrink-0 px-3 text-xs">
                         <MessageCircle className="h-4 w-4" /> Avisar
                       </a>
                     )}

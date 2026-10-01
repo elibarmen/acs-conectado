@@ -8,3 +8,5 @@
 > Commits you push to the connected branch sync back to Lovable and show up in
 > the editor, so keep the branch in a working state.
 <!-- LOVABLE:END -->
+
+- App data lives in a localStorage-backed store in src/lib/acs.ts (useAcs/update); all pages read/write through it so it can be swapped for a backend later.

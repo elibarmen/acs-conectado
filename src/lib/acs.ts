@@ -139,7 +139,7 @@ export const visibleGroups = (p: Patient) => GROUPS.map((g) => g.key).filter((g)
 /** Pacientes ativos na microárea (não mudaram). */
 export const ativos = (s: State) => s.patients.filter((p) => !p.saida);
 export const criancasEgressas = (s: State) =>
-  s.patients.filter((p) => !isChild(p) && (p.grupos.includes("crianca") || ageMonths(p.nascimento) <= 36));
+  s.patients.filter((p) => !isChild(p) && p.grupos.includes("crianca"));
 export const dataQueCompletou24m = (p: Patient) => {
   const d = new Date(p.nascimento + "T00:00:00");
   d.setMonth(d.getMonth() + 25);

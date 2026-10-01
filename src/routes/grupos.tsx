@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CalendarDays, MapPin, MessageCircle, Trash2, Copy } from "lucide-react";
-import { GROUPS, fmtDate, groupLabel, todayISO, uid, update, useAcs, waLink, type GroupKey, type Grupo } from "@/lib/acs";
+import { GROUPS, ativos, hasGroup, fmtDate, groupLabel, todayISO, uid, update, useAcs, waLink, type GroupKey, type Grupo } from "@/lib/acs";
 
 export const Route = createFileRoute("/grupos")({
   head: () => ({
@@ -28,7 +28,7 @@ function Grupos() {
       <form className="card space-y-3" onSubmit={(e) => {
         e.preventDefault();
         if (!f.nome.trim()) return;
-        const participantes = s.patients.filter((p) => p.grupos.includes(f.categoria)).map((p) => p.id);
+        const participantes = ativos(s).filter((p) => hasGroup(p, f.categoria)).map((p) => p.id);
         update((st) => ({ ...st, grupos: [...st.grupos, { id: uid(), ...f, nome: f.nome.trim().slice(0, 100), participantes }] }));
         setF({ ...f, nome: "", hora: "", local: "" });
       }}>
@@ -46,7 +46,7 @@ function Grupos() {
       </form>
 
       {s.grupos.map((g) => {
-        const elegiveis = s.patients.filter((p) => p.grupos.includes(g.categoria) || g.participantes.includes(p.id));
+        const elegiveis = ativos(s).filter((p) => hasGroup(p, g.categoria) || g.participantes.includes(p.id));
         return (
           <section key={g.id} className="card space-y-3">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">

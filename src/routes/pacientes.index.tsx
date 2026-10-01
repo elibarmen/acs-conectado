@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Search, ChevronRight, AlertTriangle, UserPlus } from "lucide-react";
-import { GROUPS, ageLabel, computeAlerts, groupLabel, useAcs } from "@/lib/acs";
+import { GROUPS, ageLabel, ativos, computeAlerts, groupLabel, hasGroup, useAcs, visibleGroups, type GroupKey } from "@/lib/acs";
 
 export const Route = createFileRoute("/pacientes/")({
   validateSearch: (s: Record<string, unknown>): { cat?: string | undefined } => ({ cat: typeof s["cat"] === "string" ? s["cat"] : undefined }),
@@ -22,8 +22,8 @@ function Pacientes() {
   const nav = useNavigate({ from: "/pacientes/" });
   const [q, setQ] = useState("");
   const alertIds = new Set(computeAlerts(s).filter((a) => a.nivel === "critico").map((a) => a.patientId));
-  const list = s.patients
-    .filter((p) => !cat || p.grupos.includes(cat as never))
+  const list = ativos(s)
+    .filter((p) => !cat || hasGroup(p, cat as GroupKey))
     .filter((p) => !q || p.nome.toLowerCase().includes(q.toLowerCase()) || p.cpf.includes(q))
     .sort((a, b) => a.nome.localeCompare(b.nome));
 
@@ -56,7 +56,7 @@ function Pacientes() {
                 {alertIds.has(p.id) && <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />}
               </div>
               <div className="text-xs text-muted-foreground">{ageLabel(p.nascimento)} · CPF {p.cpf}</div>
-              <div className="mt-1 flex flex-wrap gap-1">{p.grupos.map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
+              <div className="mt-1 flex flex-wrap gap-1">{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
           </Link>

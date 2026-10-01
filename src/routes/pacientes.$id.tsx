@@ -3,7 +3,8 @@ import { useState } from "react";
 import { ArrowLeft, AlertTriangle, MessageCircle, Pencil, Trash2, Syringe, Stethoscope, Check, X } from "lucide-react";
 import { PatientForm } from "@/components/PatientForm";
 import {
-  PROF_LABEL, STATUS_LABEL, VACINAS, VACINAS_GESTANTE, gestStats, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, waLink,
+  PROF_LABEL, STATUS_LABEL, VACINAS, VACINAS_GESTANTE, DESFECHO_LABEL, gestStats, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, visibleGroups, waLink,
+  type DesfechoGestacao,
   type Profissional, type StatusConsulta,
 } from "@/lib/acs";
 
@@ -28,7 +29,7 @@ function Ficha() {
   const [tab, setTab] = useState<"consultas" | "vacinas" | "dados">("consultas");
   if (!p) return <div className="card">Paciente não encontrado. <Link to="/pacientes" className="font-semibold text-primary">Voltar</Link></div>;
 
-  const child = isChild(p) && ageMonths(p.nascimento) <= 24;
+  const child = isChild(p);
   const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
   const realizadas = cs.filter((c) => c.status === "realizada").length;
@@ -58,7 +59,7 @@ function Ficha() {
             <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
             <p className="text-sm text-muted-foreground">{ageLabel(p.nascimento)} · nasc. {fmtDate(p.nascimento)} · CPF {p.cpf}</p>
             {p.sus && <p className="text-sm text-muted-foreground">SUS {p.sus}</p>}
-            <div className="mt-2 flex flex-wrap gap-1">{p.grupos.map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
+            <div className="mt-2 flex flex-wrap gap-1">{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
           </div>
           <button onClick={() => setEdit(true)} className="btn-outline px-3" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
         </div>
@@ -73,6 +74,15 @@ function Ficha() {
         <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide"><AlertTriangle className="h-4 w-4 text-warning" /> Condições especiais / alergias</h2>
         <p className="mt-1 whitespace-pre-wrap text-sm">{p.condicoes || "Nenhuma condição registrada."}</p>
       </section>
+
+      {p.saida && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-info/30 bg-info-soft p-3 text-sm">
+          <span className="min-w-0 flex-1 font-semibold text-info">Mudou-se da microárea em {fmtDate(p.saida.data)}{p.saida.motivo ? ` — ${p.saida.motivo}` : ""}. Está no histórico.</span>
+          <button className="btn-outline min-h-9 text-xs" onClick={() => update((st) => ({ ...st, patients: st.patients.map((x) => (x.id === p.id ? { ...x, saida: undefined } : x)) }))}>Reativar</button>
+        </div>
+      )}
+
+      {gest && !p.saida && <EncerrarGestacao id={p.id} semanas={gest.semanas} />}
 
       {semConsultaMes && (
         <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-danger-soft p-3 text-sm font-semibold text-destructive">
@@ -173,8 +183,10 @@ function Ficha() {
           <Row k="Endereço" v={p.endereco} /><Row k="Microárea" v={p.microarea} /><Row k="Contato" v={p.contato} />
           {p.gestante && (<><Row k="DPP" v={fmtDate(p.gestante.dpp)} /><Row k="Idade gestacional" v={p.gestante.igSemanas && `${p.gestante.igSemanas} semanas`} /><Row k="Pré-natal" v={p.gestante.preNatal} /></>)}
           {p.cuidados && (<><Row k="Frequência de visitas" v={p.cuidados.frequencia} /><Row k="Cuidados" v={p.cuidados.observacoes} /></>)}
-          <button onClick={() => { if (confirm("Excluir este paciente?")) { update((st) => ({ ...st, patients: st.patients.filter((x) => x.id !== p.id), consultas: st.consultas.filter((c) => c.patientId !== p.id) })); nav({ to: "/pacientes" }); } }}
-            className="btn mt-3 border border-destructive/40 text-destructive"><Trash2 className="h-4 w-4" /> Excluir paciente</button>
+          {(p.gestacoesEncerradas ?? []).map((g, i) => <Row key={i} k={`Gestação encerrada ${fmtDate(g.data)}`} v={`${DESFECHO_LABEL[g.tipo]}${g.motivo ? ` — ${g.motivo}` : ""}`} />)}
+          {!p.saida && <MudancaArea id={p.id} />}
+          <button onClick={() => { if (confirm("Excluir definitivamente este paciente? Ele não ficará no histórico. Use \"Mudou-se\" se ele saiu da área.")) { update((st) => ({ ...st, patients: st.patients.filter((x) => x.id !== p.id), consultas: st.consultas.filter((c) => c.patientId !== p.id) })); nav({ to: "/pacientes" }); } }}
+            className="btn mt-1 w-full text-xs text-muted-foreground"><Trash2 className="h-4 w-4" /> Excluir definitivamente (cadastro errado)</button>
         </div>
       )}
     </div>

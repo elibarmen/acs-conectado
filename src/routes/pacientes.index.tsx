@@ -31,7 +31,10 @@ function Pacientes() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Pacientes</h1>
-        <Link to="/pacientes/novo" className="btn-primary"><UserPlus className="h-4 w-4" /> Novo</Link>
+        <div className="flex shrink-0 gap-2">
+          <Link to="/historico" className="btn-outline px-3">Histórico</Link>
+          <Link to="/pacientes/novo" className="btn-primary"><UserPlus className="h-4 w-4" /> Novo</Link>
+        </div>
       </div>
       <div className="relative">
         <Search className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground" />

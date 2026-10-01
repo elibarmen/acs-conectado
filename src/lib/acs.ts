@@ -36,6 +36,42 @@ export type Tarefa = { id: string; titulo: string; patientId?: string | undefine
 export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
 export type State = { patients: Patient[]; consultas: Consulta[]; tarefas: Tarefa[]; grupos: Grupo[] };
 
+export const VACINAS_GESTANTE: { id: string; nome: string; quando: string }[] = [
+  { id: "g_dtpa", nome: "dTpa (tríplice bacteriana acelular)", quando: "A partir da 20ª semana, em toda gestação" },
+  { id: "g_dt", nome: "dT (dupla adulto)", quando: "Conforme histórico vacinal" },
+  { id: "g_hepb1", nome: "Hepatite B – 1ª dose", quando: "Se não vacinada" },
+  { id: "g_hepb2", nome: "Hepatite B – 2ª dose", quando: "30 dias após a 1ª" },
+  { id: "g_hepb3", nome: "Hepatite B – 3ª dose", quando: "6 meses após a 1ª" },
+  { id: "g_influenza", nome: "Influenza", quando: "Qualquer idade gestacional" },
+  { id: "g_covid", nome: "COVID-19", quando: "Qualquer idade gestacional" },
+];
+
+/** Semanas de gestação hoje: pela DPP (40 sem.) ou, sem DPP, pelo valor cadastrado. */
+export function gestWeeks(p: Patient): number | null {
+  if (p.gestante?.dpp) {
+    const dias = (new Date(p.gestante.dpp + "T00:00:00").getTime() - new Date(todayISO() + "T00:00:00").getTime()) / 86400000;
+    return Math.max(0, Math.min(42, Math.floor(40 - dias / 7)));
+  }
+  const n = Number(p.gestante?.igSemanas);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+export function gestStats(s: State, p: Patient) {
+  const semanas = gestWeeks(p);
+  const inicio = p.gestante?.dpp
+    ? new Date(new Date(p.gestante.dpp + "T00:00:00").getTime() - 280 * 86400000).toISOString().slice(0, 10)
+    : "0000";
+  const feitas = s.consultas.filter((c) => c.patientId === p.id && c.status === "realizada" && c.data >= inicio);
+  const metaMes = semanas != null && semanas >= 30 ? 2 : 1;
+  return {
+    semanas,
+    total: feitas.length,
+    dentista: feitas.some((c) => c.profissional === "dentista"),
+    mes: feitas.filter((c) => sameMonth(c.data)).length,
+    metaMes,
+  };
+}
+
 export const VACINAS: { id: string; nome: string; meses: number }[] = [
   { id: "bcg", nome: "BCG", meses: 0 },
   { id: "hepb", nome: "Hepatite B (ao nascer)", meses: 0 },
@@ -162,8 +198,16 @@ export function computeAlerts(s: State): Alerta[] {
       if (atrasadas.length)
         out.push({ id: "v" + p.id, nivel: "critico", titulo: `${atrasadas.length} vacina(s) atrasada(s) — ${p.nome.split(" ")[0]}`, detalhe: atrasadas.slice(0, 3).map((v) => v.nome).join(", ") + (atrasadas.length > 3 ? "…" : ""), patientId: p.id });
     }
-    if (p.grupos.includes("gestante") && !cs.some((c) => c.status === "realizada" && sameMonth(c.data)))
-      out.push({ id: "g" + p.id, nivel: "aviso", titulo: `Pré-natal sem consulta no mês — ${p.nome.split(" ")[0]}`, detalhe: p.gestante?.dpp ? `DPP ${fmtDate(p.gestante.dpp)}` : "Gestante", patientId: p.id });
+    if (p.grupos.includes("gestante")) {
+      const g = gestStats(s, p);
+      const n = p.nome.split(" ")[0];
+      if (g.mes < g.metaMes)
+        out.push({ id: "g" + p.id, nivel: "critico", titulo: `Pré-natal: ${g.mes}/${g.metaMes} consulta(s) no mês — ${n}`, detalhe: g.semanas != null && g.semanas >= 30 ? `${g.semanas} semanas — a partir de 30 sem.: 2 consultas/mês` : "Meta: ir ao posto todo mês", patientId: p.id });
+      if (!g.dentista)
+        out.push({ id: "gd" + p.id, nivel: "aviso", titulo: `Gestante sem consulta odontológica — ${n}`, detalhe: "Meta: mínimo 1 com dentista na gestação", patientId: p.id });
+      if (!p.vacinas["g_dtpa"])
+        out.push({ id: "gv" + p.id, nivel: g.semanas != null && g.semanas >= 20 ? "critico" : "aviso", titulo: `dTpa não aplicada — ${n}`, detalhe: "Indicada a partir da 20ª semana", patientId: p.id });
+    }
     const falta = cs.filter((c) => c.status === "falta").sort((a, b) => b.data.localeCompare(a.data))[0];
     if (falta && sameMonth(falta.data))
       out.push({ id: "f" + p.id, nivel: "aviso", titulo: `Falta registrada — ${p.nome.split(" ")[0]}`, detalhe: falta.observacao || "Sem justificativa", patientId: p.id });

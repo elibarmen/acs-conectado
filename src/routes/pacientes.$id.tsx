@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ArrowLeft, AlertTriangle, MessageCircle, Pencil, Trash2, Syringe, Stethoscope, Check, X } from "lucide-react";
 import { PatientForm } from "@/components/PatientForm";
 import {
-  PROF_LABEL, STATUS_LABEL, VACINAS, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, waLink,
+  PROF_LABEL, STATUS_LABEL, VACINAS, VACINAS_GESTANTE, gestStats, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, waLink,
   type Profissional, type StatusConsulta,
 } from "@/lib/acs";
 
@@ -29,9 +29,14 @@ function Ficha() {
   if (!p) return <div className="card">Paciente não encontrado. <Link to="/pacientes" className="font-semibold text-primary">Voltar</Link></div>;
 
   const child = isChild(p) && ageMonths(p.nascimento) <= 24;
+  const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
   const realizadas = cs.filter((c) => c.status === "realizada").length;
   const semConsultaMes = child && !cs.some((c) => c.status === "realizada" && sameMonth(c.data));
+  const listaVac = [
+    ...(child ? VACINAS.map((v) => ({ id: v.id, nome: v.nome, info: v.meses === 0 ? "Ao nascer" : `${v.meses} meses`, devida: v.meses <= ageMonths(p.nascimento) })) : []),
+    ...(gest ? VACINAS_GESTANTE.map((v) => ({ id: v.id, nome: v.nome, info: v.quando, devida: v.id === "g_dtpa" && (gest.semanas ?? 0) >= 20 })) : []),
+  ];
 
   if (edit)
     return (
@@ -75,8 +80,8 @@ function Ficha() {
         </div>
       )}
 
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
-        {(["consultas", ...(child ? ["vacinas"] : []), "dados"] as const).map((t) => (
+      <div className={`grid gap-1 rounded-xl bg-muted p-1 ${listaVac.length ? "grid-cols-3" : "grid-cols-2"}`}>
+        {(["consultas", ...(listaVac.length ? ["vacinas"] : []), "dados"] as const).map((t) => (
           <button key={t} onClick={() => setTab(t as typeof tab)} className={`rounded-lg py-2 text-sm font-semibold capitalize ${tab === t ? "bg-card shadow-sm" : "text-muted-foreground"}`}>{t}</button>
         ))}
       </div>
@@ -87,6 +92,25 @@ function Ficha() {
             <div className="card">
               <div className="flex justify-between text-sm font-semibold"><span>Meta 24 meses</span><span>{realizadas}/9 consultas</span></div>
               <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-success" style={{ width: `${Math.min(100, (realizadas / 9) * 100)}%` }} /></div>
+            </div>
+          )}
+          {gest && (
+            <div className="card space-y-3">
+              <div className="flex justify-between text-sm font-semibold"><span>Pré-natal{gest.semanas != null ? ` · ${gest.semanas} semanas` : ""}</span><span>{gest.total}/7 consultas</span></div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-success" style={{ width: `${Math.min(100, (gest.total / 7) * 100)}%` }} /></div>
+              <ul className="space-y-1 text-sm">
+                <Meta ok={gest.mes >= gest.metaMes} txt={`Neste mês: ${gest.mes}/${gest.metaMes} consulta(s)${gest.metaMes === 2 ? " (a partir de 30 sem.: 2 por mês)" : " (ir ao posto todo mês)"}`} />
+                <Meta ok={gest.dentista} txt="Consulta odontológica na gestação (mín. 1)" />
+                <Meta ok={!!p.vacinas["g_dtpa"]} txt={p.vacinas["g_dtpa"] ? `dTpa aplicada em ${fmtDate(p.vacinas["g_dtpa"])}` : "dTpa não aplicada"} />
+              </ul>
+              <button className="btn-outline w-full" onClick={() => {
+                const hoje = new Date(); const y = hoje.getFullYear(); const m = hoje.getMonth();
+                const fim = new Date(y, m + 1, 0).getDate();
+                const dias = gest.metaMes === 2 ? [Math.min(hoje.getDate() + 1, fim), Math.min(Math.max(hoje.getDate() + 14, 15), fim)] : [Math.min(hoje.getDate() + 1, fim)];
+                const iso = (d: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+                update((st) => ({ ...st, tarefas: [...st.tarefas, ...dias.map((d, i) => ({ id: uid(), titulo: `Agendar pré-natal${dias.length > 1 ? ` (${i + 1}ª do mês)` : ""} — ${p.nome}`, patientId: p.id, prazo: iso(d), done: false }))] }));
+                alert(`${dias.length} lembrete(s) criado(s) em Tarefas.`);
+              }}>Criar lembretes do mês ({gest.metaMes} consulta{gest.metaMes > 1 ? "s" : ""})</button>
             </div>
           )}
           <NovaConsulta patientId={p.id} />
@@ -115,11 +139,11 @@ function Ficha() {
       {tab === "vacinas" && (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            {Object.keys(p.vacinas).length}/{VACINAS.length} tomadas. Toque para marcar; ajuste a data de aplicação.
+            {listaVac.filter((v) => p.vacinas[v.id]).length}/{listaVac.length} tomadas. Toque para marcar; ajuste a data de aplicação.
           </p>
-          {VACINAS.map((v) => {
+          {listaVac.map((v) => {
             const d = p.vacinas[v.id];
-            const devida = v.meses <= ageMonths(p.nascimento);
+            const devida = v.devida;
             const setV = (val?: string) => update((st) => ({ ...st, patients: st.patients.map((x) => {
               if (x.id !== p.id) return x;
               const vac = { ...x.vacinas };
@@ -134,7 +158,7 @@ function Ficha() {
                 </button>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold">{v.nome}</div>
-                  <div className="text-xs text-muted-foreground">{v.meses === 0 ? "Ao nascer" : `${v.meses} meses`} · {d ? "Tomada" : devida ? "Pendente (atrasada)" : "Não tomada"}</div>
+                  <div className="text-xs text-muted-foreground">{v.info} · {d ? "Tomada" : devida ? "Pendente (atrasada)" : "Não tomada"}</div>
                 </div>
                 {d ? <input type="date" className="rounded-lg border bg-card px-2 py-1 text-xs" value={d} onChange={(e) => e.target.value && setV(e.target.value)} />
                   : <Syringe className="h-4 w-4 shrink-0 text-destructive" />}

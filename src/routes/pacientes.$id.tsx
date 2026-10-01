@@ -243,3 +243,49 @@ function Meta({ ok, txt }: { ok: boolean; txt: string }) {
     </li>
   );
 }
+
+function MudancaArea({ id }: { id: string }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(todayISO());
+  const [motivo, setMotivo] = useState("");
+  if (!open) return <button className="btn-outline mt-3 w-full" onClick={() => setOpen(true)}>Mudou-se da microárea (enviar ao histórico)</button>;
+  return (
+    <div className="mt-3 space-y-2 rounded-xl bg-muted p-3">
+      <div><label className="label">Data da mudança</label><input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} /></div>
+      <div><label className="label">Para onde / observação</label><input className="input" value={motivo} maxLength={200} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex: mudou para outro bairro" /></div>
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" onClick={() => update((st) => ({ ...st, patients: st.patients.map((x) => (x.id === id ? { ...x, saida: { data, motivo: motivo.trim() || undefined } } : x)) }))}>Confirmar</button>
+        <button className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+function EncerrarGestacao({ id, semanas }: { id: string; semanas: number | null }) {
+  const [open, setOpen] = useState(false);
+  const [tipo, setTipo] = useState<DesfechoGestacao>("finalizada");
+  const [data, setData] = useState(todayISO());
+  const [motivo, setMotivo] = useState("");
+  if (!open) return <button className="btn-outline w-full" onClick={() => setOpen(true)}>Finalizar gestação</button>;
+  return (
+    <div className="card space-y-3">
+      <h2 className="font-bold">Finalizar gestação</h2>
+      <div className="grid gap-2">
+        {(Object.keys(DESFECHO_LABEL) as DesfechoGestacao[]).map((k) => (
+          <button key={k} type="button" onClick={() => setTipo(k)}
+            className={`rounded-xl border px-3 py-2 text-left text-sm font-semibold ${tipo === k ? "border-primary bg-accent text-accent-foreground" : "bg-card"}`}>{DESFECHO_LABEL[k]}</button>
+        ))}
+      </div>
+      <div><label className="label">Data</label><input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} /></div>
+      <div><label className="label">{tipo === "finalizada" ? "Observação" : "Motivo"}</label>
+        <textarea className="input min-h-20 py-2" value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === "antecipada" ? "Ex: pré-eclâmpsia, bolsa rompeu com 34 semanas" : ""} /></div>
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" onClick={() => update((st) => ({ ...st, patients: st.patients.map((x) => x.id !== id ? x : {
+          ...x, grupos: x.grupos.filter((g) => g !== "gestante"), gestante: undefined,
+          gestacoesEncerradas: [...(x.gestacoesEncerradas ?? []), { data, tipo, motivo: motivo.trim() || undefined, dpp: x.gestante?.dpp, semanas }],
+        }) }))}>Confirmar</button>
+        <button className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button>
+      </div>
+    </div>
+  );
+}

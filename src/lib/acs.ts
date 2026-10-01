@@ -17,23 +17,23 @@ export type Patient = {
   nome: string;
   nascimento: string;
   cpf: string;
-  sus?: string;
-  contato?: string;
-  endereco?: string;
-  microarea?: string;
+  sus?: string | undefined;
+  contato?: string | undefined;
+  endereco?: string | undefined;
+  microarea?: string | undefined;
   grupos: GroupKey[];
-  gestante?: { dpp?: string; igSemanas?: string; preNatal?: string };
-  cuidados?: { observacoes?: string; frequencia?: string };
-  condicoes?: string;
+  gestante?: { dpp?: string | undefined; igSemanas?: string | undefined; preNatal?: string | undefined } | undefined;
+  cuidados?: { observacoes?: string | undefined; frequencia?: string | undefined } | undefined;
+  condicoes?: string | undefined;
   vacinas: Record<string, string>;
 };
 export type Profissional = "medico" | "enfermeiro" | "dentista";
 export const PROF_LABEL: Record<Profissional, string> = { medico: "Médico(a)", enfermeiro: "Enfermeiro(a)", dentista: "Dentista" };
 export type StatusConsulta = "realizada" | "agendada" | "falta";
 export const STATUS_LABEL: Record<StatusConsulta, string> = { realizada: "Realizada", agendada: "Agendada", falta: "Falta" };
-export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string };
-export type Tarefa = { id: string; titulo: string; patientId?: string; prazo?: string; hora?: string; done: boolean };
-export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string; local?: string; participantes: string[] };
+export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string | undefined };
+export type Tarefa = { id: string; titulo: string; patientId?: string | undefined; prazo?: string | undefined; hora?: string | undefined; done: boolean };
+export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
 export type State = { patients: Patient[]; consultas: Consulta[]; tarefas: Tarefa[]; grupos: Grupo[] };
 
 export const VACINAS: { id: string; nome: string; meses: number }[] = [
@@ -149,7 +149,7 @@ export function useAcs() {
   );
 }
 
-export type Alerta = { id: string; nivel: "critico" | "aviso"; titulo: string; detalhe: string; patientId?: string };
+export type Alerta = { id: string; nivel: "critico" | "aviso"; titulo: string; detalhe: string; patientId?: string | undefined };
 export function computeAlerts(s: State): Alerta[] {
   const out: Alerta[] = [];
   const today = todayISO();

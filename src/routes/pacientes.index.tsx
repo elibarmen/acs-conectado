@@ -4,7 +4,7 @@ import { Search, ChevronRight, AlertTriangle, UserPlus } from "lucide-react";
 import { GROUPS, ageLabel, computeAlerts, groupLabel, useAcs } from "@/lib/acs";
 
 export const Route = createFileRoute("/pacientes/")({
-  validateSearch: (s: Record<string, unknown>): { cat?: string } => ({ cat: typeof s.cat === "string" ? s.cat : undefined }),
+  validateSearch: (s: Record<string, unknown>): { cat?: string | undefined } => ({ cat: typeof s["cat"] === "string" ? s["cat"] : undefined }),
   head: () => ({
     meta: [
       { title: "Pacientes — ACS Conectado" },

@@ -157,7 +157,7 @@ function Ficha() {
   );
 }
 
-const Row = ({ k, v }: { k: string; v?: string }) => (
+const Row = ({ k, v }: { k: string; v?: string | undefined }) => (
   <div className="flex justify-between gap-4 border-b pb-2 last:border-0"><span className="text-muted-foreground">{k}</span><span className="text-right font-semibold">{v || "—"}</span></div>
 );
 

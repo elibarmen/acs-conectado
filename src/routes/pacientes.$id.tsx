@@ -1,0 +1,201 @@
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { ArrowLeft, AlertTriangle, MessageCircle, Pencil, Trash2, Syringe, Stethoscope, Check, X } from "lucide-react";
+import { PatientForm } from "@/components/PatientForm";
+import {
+  PROF_LABEL, STATUS_LABEL, VACINAS, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, waLink,
+  type Profissional, type StatusConsulta,
+} from "@/lib/acs";
+
+export const Route = createFileRoute("/pacientes/$id")({
+  head: () => ({
+    meta: [
+      { title: "Ficha do paciente — ACS Conectado" },
+      { name: "description", content: "Ficha com consultas, vacinas e condições especiais do paciente." },
+      { property: "og:title", content: "Ficha do paciente — ACS Conectado" },
+      { property: "og:description", content: "Ficha com consultas, vacinas e condições especiais do paciente." },
+    ],
+  }),
+  component: Ficha,
+});
+
+function Ficha() {
+  const { id } = Route.useParams();
+  const s = useAcs();
+  const nav = useNavigate();
+  const p = s.patients.find((x) => x.id === id);
+  const [edit, setEdit] = useState(false);
+  const [tab, setTab] = useState<"consultas" | "vacinas" | "dados">("consultas");
+  if (!p) return <div className="card">Paciente não encontrado. <Link to="/pacientes" className="font-semibold text-primary">Voltar</Link></div>;
+
+  const child = isChild(p) && ageMonths(p.nascimento) <= 24;
+  const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
+  const realizadas = cs.filter((c) => c.status === "realizada").length;
+  const semConsultaMes = child && !cs.some((c) => c.status === "realizada" && sameMonth(c.data));
+
+  if (edit)
+    return (
+      <div className="space-y-4">
+        <button onClick={() => setEdit(false)} className="btn-outline"><ArrowLeft className="h-4 w-4" /> Cancelar</button>
+        <PatientForm initial={p} submitLabel="Salvar alterações" onSubmit={(d) => {
+          update((st) => ({ ...st, patients: st.patients.map((x) => (x.id === p.id ? { ...x, ...d } : x)) }));
+          setEdit(false);
+        }} />
+      </div>
+    );
+
+  return (
+    <div className="space-y-4">
+      <Link to="/pacientes" className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground"><ArrowLeft className="h-4 w-4" /> Pacientes</Link>
+      <header className="card">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
+            <p className="text-sm text-muted-foreground">{ageLabel(p.nascimento)} · nasc. {fmtDate(p.nascimento)} · CPF {p.cpf}</p>
+            {p.sus && <p className="text-sm text-muted-foreground">SUS {p.sus}</p>}
+            <div className="mt-2 flex flex-wrap gap-1">{p.grupos.map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
+          </div>
+          <button onClick={() => setEdit(true)} className="btn-outline px-3" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
+        </div>
+        {p.contato && (
+          <a href={waLink(p.contato, `Olá, ${p.nome.split(" ")[0]}! Aqui é seu Agente Comunitário de Saúde. `)} target="_blank" rel="noreferrer" className="btn-whatsapp mt-3 w-full sm:w-auto">
+            <MessageCircle className="h-4 w-4" /> WhatsApp {p.contato}
+          </a>
+        )}
+      </header>
+
+      <section className={`card ${p.condicoes ? "border-warning/50 bg-warning-soft" : ""}`}>
+        <h2 className="flex items-center gap-2 text-sm font-bold uppercase tracking-wide"><AlertTriangle className="h-4 w-4 text-warning" /> Condições especiais / alergias</h2>
+        <p className="mt-1 whitespace-pre-wrap text-sm">{p.condicoes || "Nenhuma condição registrada."}</p>
+      </section>
+
+      {semConsultaMes && (
+        <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-danger-soft p-3 text-sm font-semibold text-destructive">
+          <AlertTriangle className="h-5 w-5 shrink-0" /> Sem consulta realizada neste mês (meta: 1 por mês).
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
+        {(["consultas", ...(child ? ["vacinas"] : []), "dados"] as const).map((t) => (
+          <button key={t} onClick={() => setTab(t as typeof tab)} className={`rounded-lg py-2 text-sm font-semibold capitalize ${tab === t ? "bg-card shadow-sm" : "text-muted-foreground"}`}>{t}</button>
+        ))}
+      </div>
+
+      {tab === "consultas" && (
+        <div className="space-y-3">
+          {child && (
+            <div className="card">
+              <div className="flex justify-between text-sm font-semibold"><span>Meta 24 meses</span><span>{realizadas}/9 consultas</span></div>
+              <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-success" style={{ width: `${Math.min(100, (realizadas / 9) * 100)}%` }} /></div>
+            </div>
+          )}
+          <NovaConsulta patientId={p.id} />
+          {cs.map((c) => (
+            <div key={c.id} className="card flex items-start gap-3">
+              <Stethoscope className="mt-0.5 h-5 w-5 shrink-0 text-secondary" />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold">{PROF_LABEL[c.profissional]}</span>
+                  <StatusBadge s={c.status} />
+                </div>
+                <div className="text-xs text-muted-foreground">{fmtDate(c.data)}</div>
+                {c.observacao && <p className="mt-1 text-sm">{c.observacao}</p>}
+                <select className="mt-2 rounded-lg border bg-card px-2 py-1 text-xs" value={c.status}
+                  onChange={(e) => update((st) => ({ ...st, consultas: st.consultas.map((x) => (x.id === c.id ? { ...x, status: e.target.value as StatusConsulta } : x)) }))}>
+                  {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                </select>
+              </div>
+              <button aria-label="Excluir" onClick={() => update((st) => ({ ...st, consultas: st.consultas.filter((x) => x.id !== c.id) }))} className="p-1 text-muted-foreground hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+            </div>
+          ))}
+          {cs.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma consulta registrada.</p>}
+        </div>
+      )}
+
+      {tab === "vacinas" && (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            {Object.keys(p.vacinas).length}/{VACINAS.length} tomadas. Toque para marcar; ajuste a data de aplicação.
+          </p>
+          {VACINAS.map((v) => {
+            const d = p.vacinas[v.id];
+            const devida = v.meses <= ageMonths(p.nascimento);
+            const setV = (val?: string) => update((st) => ({ ...st, patients: st.patients.map((x) => {
+              if (x.id !== p.id) return x;
+              const vac = { ...x.vacinas };
+              if (val) vac[v.id] = val; else delete vac[v.id];
+              return { ...x, vacinas: vac };
+            }) }));
+            return (
+              <div key={v.id} className={`flex items-center gap-3 rounded-2xl border p-3 ${d ? "border-success/40 bg-success-soft" : "border-destructive/30 bg-danger-soft"}`}>
+                <button onClick={() => setV(d ? undefined : todayISO())} aria-label={d ? "Desmarcar" : "Marcar tomada"}
+                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${d ? "bg-success text-primary-foreground" : "bg-destructive text-destructive-foreground"}`}>
+                  {d ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-semibold">{v.nome}</div>
+                  <div className="text-xs text-muted-foreground">{v.meses === 0 ? "Ao nascer" : `${v.meses} meses`} · {d ? "Tomada" : devida ? "Pendente (atrasada)" : "Não tomada"}</div>
+                </div>
+                {d ? <input type="date" className="rounded-lg border bg-card px-2 py-1 text-xs" value={d} onChange={(e) => e.target.value && setV(e.target.value)} />
+                  : <Syringe className="h-4 w-4 shrink-0 text-destructive" />}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {tab === "dados" && (
+        <div className="card space-y-2 text-sm">
+          <Row k="Endereço" v={p.endereco} /><Row k="Microárea" v={p.microarea} /><Row k="Contato" v={p.contato} />
+          {p.gestante && (<><Row k="DPP" v={fmtDate(p.gestante.dpp)} /><Row k="Idade gestacional" v={p.gestante.igSemanas && `${p.gestante.igSemanas} semanas`} /><Row k="Pré-natal" v={p.gestante.preNatal} /></>)}
+          {p.cuidados && (<><Row k="Frequência de visitas" v={p.cuidados.frequencia} /><Row k="Cuidados" v={p.cuidados.observacoes} /></>)}
+          <button onClick={() => { if (confirm("Excluir este paciente?")) { update((st) => ({ ...st, patients: st.patients.filter((x) => x.id !== p.id), consultas: st.consultas.filter((c) => c.patientId !== p.id) })); nav({ to: "/pacientes" }); } }}
+            className="btn mt-3 border border-destructive/40 text-destructive"><Trash2 className="h-4 w-4" /> Excluir paciente</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const Row = ({ k, v }: { k: string; v?: string }) => (
+  <div className="flex justify-between gap-4 border-b pb-2 last:border-0"><span className="text-muted-foreground">{k}</span><span className="text-right font-semibold">{v || "—"}</span></div>
+);
+
+function StatusBadge({ s }: { s: StatusConsulta }) {
+  const cls = s === "realizada" ? "bg-success-soft text-success" : s === "agendada" ? "bg-info-soft text-info" : "bg-danger-soft text-destructive";
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${cls}`}>{STATUS_LABEL[s]}</span>;
+}
+
+function NovaConsulta({ patientId }: { patientId: string }) {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(todayISO());
+  const [profs, setProfs] = useState<Profissional[]>(["medico"]);
+  const [status, setStatus] = useState<StatusConsulta>("realizada");
+  const [obs, setObs] = useState("");
+  if (!open) return <button onClick={() => setOpen(true)} className="btn-secondary w-full">+ Registrar consulta</button>;
+  return (
+    <div className="card space-y-3">
+      <div><label className="label">Profissional(is)</label>
+        <div className="flex flex-wrap gap-2">{(Object.keys(PROF_LABEL) as Profissional[]).map((k) => (
+          <button type="button" key={k} onClick={() => setProfs(profs.includes(k) ? profs.filter((x) => x !== k) : [...profs, k])}
+            className={`rounded-full border px-3 py-2 text-sm font-semibold ${profs.includes(k) ? "border-secondary bg-secondary text-secondary-foreground" : "bg-card"}`}>{PROF_LABEL[k]}</button>
+        ))}</div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div><label className="label">Data</label><input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} /></div>
+        <div><label className="label">Status</label>
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value as StatusConsulta)}>
+            {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select></div>
+      </div>
+      <div><label className="label">Observação / justificativa de falta</label><textarea className="input min-h-20 py-2" value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} /></div>
+      <div className="flex gap-2">
+        <button className="btn-primary flex-1" disabled={!profs.length || !data} onClick={() => {
+          update((st) => ({ ...st, consultas: [...st.consultas, ...profs.map((pr) => ({ id: uid(), patientId, data, profissional: pr, status, observacao: obs.trim() || undefined }))] }));
+          setOpen(false); setObs("");
+        }}>Salvar</button>
+        <button className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button>
+      </div>
+    </div>
+  );
+}

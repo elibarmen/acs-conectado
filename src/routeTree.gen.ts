@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as GruposRouteImport } from './routes/grupos'
+import { Route as HistoricoRouteImport } from './routes/historico'
 import { Route as TarefasRouteImport } from './routes/tarefas'
 import { Route as PacientesIndexRouteImport } from './routes/pacientes.index'
 import { Route as PacientesIdRouteImport } from './routes/pacientes.$id'
@@ -24,6 +25,11 @@ const IndexRoute = IndexRouteImport.update({
 const GruposRoute = GruposRouteImport.update({
   id: '/grupos',
   path: '/grupos',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const HistoricoRoute = HistoricoRouteImport.update({
+  id: '/historico',
+  path: '/historico',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TarefasRoute = TarefasRouteImport.update({
@@ -50,6 +56,7 @@ const PacientesNovoRoute = PacientesNovoRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/grupos': typeof GruposRoute
+  '/historico': typeof HistoricoRoute
   '/tarefas': typeof TarefasRoute
   '/pacientes/$id': typeof PacientesIdRoute
   '/pacientes/novo': typeof PacientesNovoRoute
@@ -58,6 +65,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/grupos': typeof GruposRoute
+  '/historico': typeof HistoricoRoute
   '/tarefas': typeof TarefasRoute
   '/pacientes/$id': typeof PacientesIdRoute
   '/pacientes/novo': typeof PacientesNovoRoute
@@ -67,6 +75,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/grupos': typeof GruposRoute
+  '/historico': typeof HistoricoRoute
   '/tarefas': typeof TarefasRoute
   '/pacientes/$id': typeof PacientesIdRoute
   '/pacientes/novo': typeof PacientesNovoRoute
@@ -77,6 +86,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/grupos'
+    | '/historico'
     | '/tarefas'
     | '/pacientes/$id'
     | '/pacientes/novo'
@@ -85,6 +95,7 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/grupos'
+    | '/historico'
     | '/tarefas'
     | '/pacientes/$id'
     | '/pacientes/novo'
@@ -93,6 +104,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/grupos'
+    | '/historico'
     | '/tarefas'
     | '/pacientes/$id'
     | '/pacientes/novo'
@@ -102,6 +114,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   GruposRoute: typeof GruposRoute
+  HistoricoRoute: typeof HistoricoRoute
   TarefasRoute: typeof TarefasRoute
   PacientesIdRoute: typeof PacientesIdRoute
   PacientesNovoRoute: typeof PacientesNovoRoute
@@ -122,6 +135,13 @@ declare module '@tanstack/react-router' {
       path: '/grupos'
       fullPath: '/grupos'
       preLoaderRoute: typeof GruposRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/historico': {
+      id: '/historico'
+      path: '/historico'
+      fullPath: '/historico'
+      preLoaderRoute: typeof HistoricoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/tarefas': {
@@ -158,6 +178,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   GruposRoute: GruposRoute,
+  HistoricoRoute: HistoricoRoute,
   TarefasRoute: TarefasRoute,
   PacientesIdRoute: PacientesIdRoute,
   PacientesNovoRoute: PacientesNovoRoute,

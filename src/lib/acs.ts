@@ -177,8 +177,9 @@ export const ageLabel = (iso: string) => {
 export const fmtDate = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "—");
 /** Criança só pertence ao grupo enquanto tiver até 24 meses; depois sai automaticamente para o histórico. */
 export const isChild = (p: Patient) => ageMonths(p.nascimento) <= 24;
-export const hasGroup = (p: Patient, g: GroupKey) => (g === "crianca" ? isChild(p) : p.grupos.includes(g));
-export const visibleGroups = (p: Patient) => GROUPS.map((g) => g.key).filter((g) => hasGroup(p, g));
+export const hasGroup = (p: Patient, g: GroupKey) =>
+  g === "crianca" ? isChild(p) : g === "idoso" ? p.grupos.includes(g) || ageMonths(p.nascimento) >= 720 : p.grupos.includes(g);
+export const visibleGroups = (p: Patient) => allCategories(state).map((g) => g.key).filter((g) => hasGroup(p, g));
 /** Pacientes ativos na microárea (não mudaram). */
 export const ativos = (s: State) => s.patients.filter((p) => !p.saida);
 export const criancasEgressas = (s: State) =>

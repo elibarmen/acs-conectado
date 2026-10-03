@@ -1,6 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, AlertCircle, CheckCircle2, Circle, HeartPulse, ChevronRight } from "lucide-react";
-import { GROUPS, ativos, hasGroup, computeAlerts, fmtDate, todayISO, update, useAcs } from "@/lib/acs";
+import { AcsHeader } from "@/components/AcsHeader";
+import { allCategories, ativos, hasGroup, computeAlerts, fmtDate, todayISO, update, useAcs } from "@/lib/acs";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -22,16 +23,12 @@ function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <header className="hero-bg rounded-3xl p-5 text-primary-foreground md:p-7">
-        <div className="flex items-center gap-2 text-sm font-semibold opacity-90"><HeartPulse className="h-4 w-4" /> ACS Conectado</div>
-        <h1 className="mt-2 text-2xl font-bold md:text-3xl">Sua microárea hoje</h1>
-        <p className="mt-1 text-sm opacity-90">{ativos(s).length} pacientes · {alerts.length} alertas · {pend.length} tarefas pendentes</p>
-      </header>
+      <AcsHeader resumo={`${ativos(s).length} pacientes · ${alerts.length} alertas · ${pend.length} tarefas pendentes`} />
 
       <section>
         <h2 className="mb-3 text-lg font-bold">Pacientes por categoria</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
-          {GROUPS.map((g) => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
+          {allCategories(s).map((g) => (
             <Link key={g.key} to="/pacientes" search={{ cat: g.key }} className="card p-3 transition hover:border-primary">
               <div className="font-display text-2xl font-bold text-primary">{ativos(s).filter((p) => hasGroup(p, g.key)).length}</div>
               <div className="text-xs font-semibold text-muted-foreground">{g.label}</div>

@@ -9,6 +9,8 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { useAcs } from "../lib/acs";
+import { TEMAS, aplicarTema } from "../lib/temas";
 import { Home, Users, UserPlus, ListTodo, UsersRound, HeartPulse } from "lucide-react";
 
 import appCss from "../styles.css?url";
@@ -86,6 +88,9 @@ const NAV = [
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const { tema } = useAcs();
+  useEffect(() => aplicarTema(tema), [tema]);
+  const campanha = TEMAS.find((t) => t.id === tema && t.causa);
   return (
     <QueryClientProvider client={queryClient}>
       <div className="min-h-screen md:flex">
@@ -105,6 +110,12 @@ function RootComponent() {
           </nav>
         </aside>
         <main className="mx-auto w-full max-w-5xl px-4 pb-28 pt-4 md:px-8 md:pb-10 md:pt-8">
+          {campanha && (
+            <div className="mb-4 flex items-start gap-3 rounded-2xl border border-primary/30 bg-accent p-3 text-accent-foreground">
+              <span className="mt-1 h-3 w-3 shrink-0 rounded-full bg-primary" />
+              <p className="text-sm"><strong>{campanha.nome} · {campanha.causa}</strong> — {campanha.mensagem}</p>
+            </div>
+          )}
           <Outlet />
         </main>
         <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">

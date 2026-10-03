@@ -1,16 +1,22 @@
 import { useSyncExternalStore } from "react";
 
-export type GroupKey = "gestante" | "crianca" | "hipertenso" | "diabetico" | "idoso" | "acamado" | "domiciliado";
-export const GROUPS: { key: GroupKey; label: string; short: string }[] = [
+export type BuiltinGroup = "gestante" | "puerpera" | "crianca" | "hipertenso" | "diabetico" | "idoso" | "acamado" | "domiciliado" | "geral";
+/** Categorias criadas pelo ACS usam o prefixo "c_". */
+export type GroupKey = BuiltinGroup | `c_${string}`;
+export type Categoria = { key: GroupKey; label: string; short: string; custom?: boolean | undefined };
+export const GROUPS: Categoria[] = [
   { key: "gestante", label: "Gestantes", short: "Gestante" },
+  { key: "puerpera", label: "Puérperas", short: "Puérpera" },
   { key: "crianca", label: "Crianças 0–24m", short: "Criança" },
   { key: "hipertenso", label: "Hipertensos", short: "Hipertenso" },
   { key: "diabetico", label: "Diabéticos", short: "Diabético" },
-  { key: "idoso", label: "Idosos", short: "Idoso" },
+  { key: "idoso", label: "Idosos (60+)", short: "Idoso" },
   { key: "acamado", label: "Acamados", short: "Acamado" },
   { key: "domiciliado", label: "Domiciliados", short: "Domiciliado" },
+  { key: "geral", label: "Outras / Geral", short: "Geral" },
 ];
-export const groupLabel = (k: string) => GROUPS.find((g) => g.key === k)?.short ?? k;
+export const allCategories = (s: State): Categoria[] => [...GROUPS, ...(s.categorias ?? []).map((c) => ({ ...c, custom: true }))];
+export const groupLabel = (k: string) => allCategories(state).find((g) => g.key === k)?.short ?? k;
 
 export type Patient = {
   id: string;
@@ -22,7 +28,13 @@ export type Patient = {
   endereco?: string | undefined;
   microarea?: string | undefined;
   grupos: GroupKey[];
-  gestante?: { dpp?: string | undefined; igSemanas?: string | undefined; preNatal?: string | undefined } | undefined;
+  gestante?: {
+    dum?: string | undefined; dpp?: string | undefined; igSemanas?: string | undefined; preNatal?: string | undefined;
+    captacaoPrecoce?: boolean | undefined; exames?: Record<string, boolean> | undefined;
+  } | undefined;
+  puerperio?: { parto: string; consultaPrevista?: string | undefined; local?: "domicilio" | "posto" | undefined; concluida?: boolean | undefined } | undefined;
+  /** Data da última consulta informada manualmente (hipertensos, diabéticos, idosos). */
+  ultimaConsulta?: string | undefined;
   cuidados?: { observacoes?: string | undefined; frequencia?: string | undefined } | undefined;
   condicoes?: string | undefined;
   vacinas: Record<string, string>;
@@ -41,10 +53,47 @@ export type Profissional = "medico" | "enfermeiro" | "dentista";
 export const PROF_LABEL: Record<Profissional, string> = { medico: "Médico(a)", enfermeiro: "Enfermeiro(a)", dentista: "Dentista" };
 export type StatusConsulta = "realizada" | "agendada" | "falta";
 export const STATUS_LABEL: Record<StatusConsulta, string> = { realizada: "Realizada", agendada: "Agendada", falta: "Falta" };
-export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string | undefined };
+export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string | undefined; pa?: string | undefined; peso?: string | undefined };
 export type Tarefa = { id: string; titulo: string; patientId?: string | undefined; prazo?: string | undefined; hora?: string | undefined; done: boolean };
 export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
-export type State = { patients: Patient[]; consultas: Consulta[]; tarefas: Tarefa[]; grupos: Grupo[] };
+export type PerfilAcs = { nome?: string | undefined; area?: string | undefined; microarea?: string | undefined };
+export type State = {
+  patients: Patient[]; consultas: Consulta[]; tarefas: Tarefa[]; grupos: Grupo[];
+  categorias?: { key: GroupKey; label: string; short: string }[] | undefined;
+  perfil?: PerfilAcs | undefined;
+  tema?: string | undefined;
+};
+
+export const EXAMES_GESTANTE: { id: string; nome: string }[] = [
+  { id: "hiv1", nome: "HIV (1º trimestre)" },
+  { id: "sifilis1", nome: "Sífilis (1º trimestre)" },
+  { id: "hepb", nome: "Hepatite B (1º trimestre)" },
+  { id: "hepc", nome: "Hepatite C (1º trimestre)" },
+  { id: "hiv3", nome: "HIV (3º trimestre)" },
+  { id: "sifilis3", nome: "Sífilis (3º trimestre)" },
+];
+
+const addDays = (iso: string, n: number) => {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+export const diffDays = (a: string, b: string) => Math.round((new Date(a + "T12:00:00").getTime() - new Date(b + "T12:00:00").getTime()) / 86400000);
+/** DPP pela Regra de Naegele (DUM + 280 dias). */
+export const dppFromDum = (dum: string) => addDays(dum, 280);
+/** Idade gestacional em semanas + dias: pela DUM, senão pela DPP, senão pelo valor digitado. */
+export function gestIG(p: Patient): { semanas: number; dias: number } | null {
+  const g = p.gestante;
+  let total: number | null = null;
+  if (g?.dum) total = diffDays(todayISO(), g.dum);
+  else if (g?.dpp) total = 280 - diffDays(g.dpp, todayISO());
+  else if (Number(g?.igSemanas) > 0) total = Number(g?.igSemanas) * 7;
+  if (total == null) return null;
+  total = Math.max(0, Math.min(44 * 7, total));
+  return { semanas: Math.floor(total / 7), dias: total % 7 };
+}
+export const igLabel = (ig: { semanas: number; dias: number } | null) => (ig ? `${ig.semanas} sem e ${ig.dias} ${ig.dias === 1 ? "dia" : "dias"}` : "—");
+export const gestDpp = (p: Patient) => (p.gestante?.dum ? dppFromDum(p.gestante.dum) : p.gestante?.dpp);
 
 export const VACINAS_GESTANTE: { id: string; nome: string; quando: string }[] = [
   { id: "g_dtpa", nome: "dTpa (tríplice bacteriana acelular)", quando: "A partir da 20ª semana, em toda gestação" },
@@ -58,19 +107,13 @@ export const VACINAS_GESTANTE: { id: string; nome: string; quando: string }[] = 
 
 /** Semanas de gestação hoje: pela DPP (40 sem.) ou, sem DPP, pelo valor cadastrado. */
 export function gestWeeks(p: Patient): number | null {
-  if (p.gestante?.dpp) {
-    const dias = (new Date(p.gestante.dpp + "T00:00:00").getTime() - new Date(todayISO() + "T00:00:00").getTime()) / 86400000;
-    return Math.max(0, Math.min(42, Math.floor(40 - dias / 7)));
-  }
-  const n = Number(p.gestante?.igSemanas);
-  return Number.isFinite(n) && n > 0 ? n : null;
+  return gestIG(p)?.semanas ?? null;
 }
 
 export function gestStats(s: State, p: Patient) {
   const semanas = gestWeeks(p);
-  const inicio = p.gestante?.dpp
-    ? new Date(new Date(p.gestante.dpp + "T00:00:00").getTime() - 280 * 86400000).toISOString().slice(0, 10)
-    : "0000";
+  const dpp = gestDpp(p);
+  const inicio = dpp ? addDays(dpp, -280) : "0000";
   const feitas = s.consultas.filter((c) => c.patientId === p.id && c.status === "realizada" && c.data >= inicio);
   const metaMes = semanas != null && semanas >= 30 ? 2 : 1;
   return {
@@ -145,6 +188,30 @@ export const dataQueCompletou24m = (p: Patient) => {
   d.setMonth(d.getMonth() + 25);
   return d.toISOString().slice(0, 10);
 };
+export const ageDays = (iso: string) => diffDays(todayISO(), iso);
+/** Recém-nascido: até 28 dias de vida; depois segue como criança 0–24m. */
+export const isRN = (p: Patient) => ageDays(p.nascimento) <= 28;
+
+/** Prazo da 1ª consulta puerperal / do RN: 30 dias após o parto. */
+export function puerperioStatus(p: Patient) {
+  if (!p.puerperio) return null;
+  const limite = addDays(p.puerperio.parto, 30);
+  const restam = diffDays(limite, todayISO());
+  const status: "concluida" | "atraso" | "pendente" = p.puerperio.concluida ? "concluida" : restam < 0 ? "atraso" : "pendente";
+  return { limite, restam, status };
+}
+
+/** Contagem regressiva da consulta periódica: hipertensos/diabéticos 180 dias, idosos 365 dias. */
+export function periodicaStatus(s: State, p: Patient) {
+  const prazo = hasGroup(p, "hipertenso") || hasGroup(p, "diabetico") ? 180 : hasGroup(p, "idoso") ? 365 : null;
+  if (!prazo) return null;
+  const regs = s.consultas.filter((c) => c.patientId === p.id && c.status === "realizada" && (c.profissional === "medico" || c.profissional === "enfermeiro")).map((c) => c.data);
+  if (p.ultimaConsulta) regs.push(p.ultimaConsulta);
+  const ultima = regs.sort().at(-1);
+  if (!ultima) return { prazo, ultima: undefined, restam: -1, nivel: "vermelho" as const };
+  const restam = diffDays(addDays(ultima, prazo), todayISO());
+  return { prazo, ultima, restam, nivel: restam < 0 ? ("vermelho" as const) : restam <= 30 ? ("amarelo" as const) : ("verde" as const) };
+}
 export const sameMonth = (iso: string) => iso.slice(0, 7) === todayISO().slice(0, 7);
 export const onlyDigits = (s = "") => s.replace(/\D/g, "");
 export const waLink = (phone: string | undefined, text: string) => {
@@ -229,7 +296,19 @@ export function computeAlerts(s: State): Alerta[] {
         out.push({ id: "gd" + p.id, nivel: "aviso", titulo: `Gestante sem consulta odontológica — ${n}`, detalhe: "Meta: mínimo 1 com dentista na gestação", patientId: p.id });
       if (!p.vacinas["g_dtpa"])
         out.push({ id: "gv" + p.id, nivel: g.semanas != null && g.semanas >= 20 ? "critico" : "aviso", titulo: `dTpa não aplicada — ${n}`, detalhe: "Indicada a partir da 20ª semana", patientId: p.id });
+      if (p.gestante?.captacaoPrecoce === false)
+        out.push({ id: "gc" + p.id, nivel: "aviso", titulo: `Pré-natal não iniciado até a 12ª semana — ${n}`, detalhe: "Captação tardia: reforçar acompanhamento", patientId: p.id });
+      const ig = g.semanas ?? 0;
+      const pend = EXAMES_GESTANTE.filter((e) => !p.gestante?.exames?.[e.id] && (e.id.endsWith("3") ? ig >= 28 : true));
+      if (pend.length)
+        out.push({ id: "ge" + p.id, nivel: "aviso", titulo: `${pend.length} exame(s) pendente(s) — ${n}`, detalhe: pend.map((e) => e.nome).join(", "), patientId: p.id });
     }
+    const pu = puerperioStatus(p);
+    if (pu && pu.status !== "concluida" && pu.restam <= 7)
+      out.push({ id: "pu" + p.id, nivel: "critico", titulo: pu.status === "atraso" ? `Consulta puerperal vencida — ${p.nome.split(" ")[0]}` : `Consulta puerperal vence em ${pu.restam} dia(s) — ${p.nome.split(" ")[0]}`, detalhe: `Prazo de 30 dias: ${fmtDate(pu.limite)} (mãe e recém-nascido)`, patientId: p.id });
+    const per = periodicaStatus(s, p);
+    if (per && per.nivel !== "verde")
+      out.push({ id: "pe" + p.id, nivel: per.nivel === "vermelho" ? "critico" : "aviso", titulo: per.nivel === "vermelho" ? `Consulta periódica vencida — ${p.nome.split(" ")[0]}` : `Consulta periódica vence em ${per.restam} dias — ${p.nome.split(" ")[0]}`, detalhe: per.ultima ? `Última: ${fmtDate(per.ultima)} · prazo ${per.prazo === 180 ? "6 meses" : "1 ano"}` : "Sem consulta registrada", patientId: p.id });
     const falta = cs.filter((c) => c.status === "falta").sort((a, b) => b.data.localeCompare(a.data))[0];
     if (falta && sameMonth(falta.data))
       out.push({ id: "f" + p.id, nivel: "aviso", titulo: `Falta registrada — ${p.nome.split(" ")[0]}`, detalhe: falta.observacao || "Sem justificativa", patientId: p.id });

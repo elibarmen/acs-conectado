@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  ageLabel, ageMonths, allCategories, dppFromDum, fmtDate, formatCpf, gestIG, igLabel, normalizedGroups, onlyDigits, todayISO, useAcs,
+  ageLabel, allCategories, dppFromDum, fmtDate, formatCpf, gestIG, igLabel, isChild, normalizedGroups, onlyDigits, todayISO, useAcs,
   type GroupKey, type Patient,
 } from "@/lib/acs";
 import { SimNao } from "@/components/SimNao";
@@ -23,7 +23,7 @@ export function PatientForm({ initial, onSubmit, submitLabel }: Props) {
   const [err, setErr] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setF({ ...f, [k]: k === "cpf" ? formatCpf(e.target.value) : e.target.value });
-  const child = !!f.nascimento && ageMonths(f.nascimento) < 144;
+  const child = !!f.nascimento && isChild({ nascimento: f.nascimento } as Patient);
   const disabledCategory = (g: GroupKey) => (g === "gestante" || g === "puerpera") && (f.sexo === "masculino" || child);
   const toggle = (g: GroupKey) => {
     if (disabledCategory(g)) return;
@@ -62,7 +62,7 @@ export function PatientForm({ initial, onSubmit, submitLabel }: Props) {
           <div><label className="label">Data de nascimento *</label><input type="date" className="input" value={f.nascimento} onChange={(e) => {
             const nascimento = e.target.value;
             setF({ ...f, nascimento });
-            if (nascimento && ageMonths(nascimento) < 144) setGrupos(grupos.filter((g) => g !== "gestante" && g !== "puerpera" && g !== "idoso"));
+            if (nascimento && isChild({ nascimento } as Patient)) setGrupos(grupos.filter((g) => g !== "gestante" && g !== "puerpera" && g !== "idoso"));
           }} />
             {f.nascimento && <p className="mt-1 text-xs font-semibold text-primary">Idade: {ageLabel(f.nascimento)}</p>}</div>
           <div><label className="label">CPF *</label><input inputMode="numeric" className="input" value={f.cpf} onChange={set("cpf")} placeholder="000.000.000-00" /></div>

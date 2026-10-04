@@ -180,19 +180,26 @@ export const ageMonths = (iso: string) => {
   if (n.getDate() < b.getDate()) m--;
   return Math.max(0, m);
 };
+export const ageYears = (iso: string) => {
+  const b = new Date(iso + "T12:00:00");
+  const n = new Date();
+  let years = n.getFullYear() - b.getFullYear();
+  if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) years--;
+  return Math.max(0, years);
+};
 export const ageLabel = (iso: string) => {
   const m = ageMonths(iso);
   return m <= 24 ? `${m} ${m === 1 ? "mês" : "meses"}` : `${Math.floor(m / 12)} anos`;
 };
 export const fmtDate = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "—");
 /** Criança: do nascimento até o dia anterior ao 12º aniversário. */
-export const isChild = (p: Patient) => ageMonths(p.nascimento) < 144;
+export const isChild = (p: Patient) => ageYears(p.nascimento) < 12;
 export const isChild024 = (p: Patient) => ageMonths(p.nascimento) <= 24;
-export const isElderly = (p: Patient) => ageMonths(p.nascimento) >= 720;
+export const isElderly = (p: Patient) => ageYears(p.nascimento) >= 60;
 const CONDITIONAL_GROUPS: GroupKey[] = ["hipertenso", "diabetico", "acamado", "domiciliado", "gestante", "puerpera"];
 export const normalizedGroups = (p: Pick<Patient, "nascimento" | "sexo" | "grupos">): GroupKey[] => {
-  const child = ageMonths(p.nascimento) < 144;
-  const elderly = ageMonths(p.nascimento) >= 720;
+  const child = ageYears(p.nascimento) < 12;
+  const elderly = ageYears(p.nascimento) >= 60;
   let groups: GroupKey[] = p.grupos.filter((g) => g !== "crianca" && g !== "idoso" && g !== "geral");
   if (child || p.sexo === "masculino") groups = groups.filter((g) => g !== "gestante" && g !== "puerpera");
   if (groups.includes("gestante")) groups = groups.filter((g) => g !== "puerpera");

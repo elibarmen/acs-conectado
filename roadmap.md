@@ -7,4 +7,4 @@
 - [x] Altura, sugestão e histórico em consultas
 - [x] Busca de pacientes em tarefas
 - [x] Participantes em grupos por categoria e busca individual
-- [ ] Validação final em telas ampla e móvel
+- [x] Validação final em telas ampla e móvel

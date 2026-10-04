@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CheckCircle2, Circle, Trash2, Bell } from "lucide-react";
-import { ativos, fmtDate, todayISO, uid, update, useAcs } from "@/lib/acs";
+import { ativos, fmtDate, onlyDigits, todayISO, uid, update, useAcs } from "@/lib/acs";
 
 export const Route = createFileRoute("/tarefas")({
   head: () => ({
@@ -19,11 +19,15 @@ function Tarefas() {
   const s = useAcs();
   const [titulo, setTitulo] = useState("");
   const [patientId, setPatientId] = useState("");
+  const [buscaPaciente, setBuscaPaciente] = useState("");
   const [prazo, setPrazo] = useState(todayISO());
   const [hora, setHora] = useState("");
   const [filtro, setFiltro] = useState<"pendentes" | "concluidas">("pendentes");
   const today = todayISO();
   const list = s.tarefas.filter((t) => (filtro === "pendentes" ? !t.done : t.done)).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9"));
+  const termo = buscaPaciente.trim().toLocaleLowerCase("pt-BR");
+  const digits = onlyDigits(buscaPaciente);
+  const pacientes = ativos(s).filter((p) => !termo || p.nome.toLocaleLowerCase("pt-BR").includes(termo) || (digits && (onlyDigits(p.cpf).includes(digits) || onlyDigits(p.sus).includes(digits))));
 
   return (
     <div className="space-y-4">
@@ -36,12 +40,13 @@ function Tarefas() {
       }}>
         <input className="input" placeholder="Ex: Solicitar exame de sangue do Seu João" value={titulo} maxLength={200} onChange={(e) => setTitulo(e.target.value)} />
         <div className="grid gap-3 sm:grid-cols-3">
-          <select className="input" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
+          <div className="space-y-2"><label className="label">Buscar paciente</label><input className="input" value={buscaPaciente} maxLength={120} placeholder="Nome, CPF ou CNS" onChange={(e) => setBuscaPaciente(e.target.value)} />
+          <select aria-label="Paciente" className="input" value={patientId} onChange={(e) => setPatientId(e.target.value)}>
             <option value="">Geral da área</option>
-            {ativos(s).map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
-          </select>
-          <input type="date" className="input" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
-          <input type="time" className="input" value={hora} onChange={(e) => setHora(e.target.value)} />
+            {pacientes.map((p) => <option key={p.id} value={p.id}>{p.nome} · {p.cpf}{p.sus ? ` · CNS ${p.sus}` : ""}</option>)}
+          </select></div>
+          <div><label className="label">Data</label><input type="date" className="input" value={prazo} onChange={(e) => setPrazo(e.target.value)} /></div>
+          <div><label className="label">Hora</label><input type="time" className="input" value={hora} onChange={(e) => setHora(e.target.value)} /></div>
         </div>
         <button className="btn-primary w-full sm:w-auto"><Bell className="h-4 w-4" /> Adicionar lembrete</button>
       </form>

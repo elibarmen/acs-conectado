@@ -8,3 +8,6 @@
 - [x] Busca de pacientes em tarefas
 - [x] Participantes em grupos por categoria e busca individual
 - [x] Validação final em telas ampla e móvel
+- [ ] Metas clínicas e odontológicas separadas para crianças, idosos, hipertensos e diabéticos
+- [ ] Vínculo e atalhos entre puérpera e recém-nascido
+- [ ] Persistência e validação final das novas regras

@@ -25,6 +25,9 @@ export type Patient = {
   cpf: string;
   sexo?: "masculino" | "feminino" | undefined;
   nomeMae?: string | undefined;
+  /** Vínculos criados ao encerrar uma gestação e cadastrar o recém-nascido. */
+  maeId?: string | undefined;
+  filhoId?: string | undefined;
   sus?: string | undefined;
   contato?: string | undefined;
   endereco?: string | undefined;
@@ -132,6 +135,20 @@ export function gestStats(s: State, p: Patient) {
     dentistaTotal: odontologicas.length,
     mes: preNatal.filter((c) => sameMonth(c.data)).length,
     metaMes,
+  };
+}
+
+/** Separa atendimentos realizados que contam para metas clínicas dos odontológicos. */
+export function consultaStats(s: State, p: Patient) {
+  const realizadas = s.consultas.filter((c) => c.patientId === p.id && c.status === "realizada");
+  const clinicas = realizadas.filter((c) => c.profissional === "medico" || c.profissional === "enfermeiro");
+  const odontologicas = realizadas.filter((c) => c.profissional === "dentista");
+  return {
+    clinicas,
+    odontologicas,
+    clinicasTotal: clinicas.length,
+    odontologicasTotal: odontologicas.length,
+    clinicasMes: clinicas.filter((c) => sameMonth(c.data)).length,
   };
 }
 
@@ -313,7 +330,8 @@ export function computeAlerts(s: State): Alerta[] {
   for (const p of ativos(s)) {
     const cs = s.consultas.filter((c) => c.patientId === p.id);
     if (isChild024(p)) {
-      if (!cs.some((c) => c.status === "realizada" && sameMonth(c.data)))
+      const acompanhamento = consultaStats(s, p);
+      if (acompanhamento.clinicasMes === 0)
         out.push({ id: "m" + p.id, nivel: "critico", titulo: `${p.nome.split(" ")[0]} sem consulta neste mês`, detalhe: `Criança de ${ageLabel(p.nascimento)} — meta: 1 consulta/mês`, patientId: p.id });
       const atrasadas = VACINAS.filter((v) => v.meses <= ageMonths(p.nascimento) && !p.vacinas[v.id]);
       if (atrasadas.length)

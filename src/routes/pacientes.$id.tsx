@@ -1,10 +1,10 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
-import { ArrowLeft, AlertTriangle, MessageCircle, Pencil, Trash2, Syringe, Stethoscope, Check, X } from "lucide-react";
+import { ArrowLeft, AlertTriangle, Baby, ChevronRight, HeartHandshake, MessageCircle, Pencil, Trash2, Syringe, Stethoscope, Check, X } from "lucide-react";
 import { PatientForm } from "@/components/PatientForm";
 import { SimNao } from "@/components/SimNao";
 import {
-  PROF_LABEL, STATUS_LABEL, VACINAS, VACINAS_GESTANTE, DESFECHO_LABEL, gestStats, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, visibleGroups, waLink,
+  PROF_LABEL, STATUS_LABEL, VACINAS, VACINAS_GESTANTE, DESFECHO_LABEL, consultaStats, gestStats, ageLabel, ageMonths, fmtDate, groupLabel, isChild, todayISO, uid, update, useAcs, visibleGroups, waLink,
   EXAMES_GESTANTE, formatCpf, gestDpp, gestIG, igLabel, isChild024, isElderly, isRN, periodicaStatus, puerperioStatus,
   type DesfechoGestacao, type Patient,
   type Profissional, type StatusConsulta,
@@ -36,8 +36,10 @@ function Ficha() {
   const child = isChild024(p);
   const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
-  const realizadas = cs.filter((c) => c.status === "realizada").length;
-  const semConsultaMes = child && !cs.some((c) => c.status === "realizada" && sameMonth(c.data));
+  const acompanhamento = consultaStats(s, p);
+  const semConsultaMes = child && acompanhamento.clinicasMes === 0;
+  const mae = p.maeId ? s.patients.find((x) => x.id === p.maeId) : undefined;
+  const filho = p.filhoId ? s.patients.find((x) => x.id === p.filhoId) : undefined;
   const listaVac = [
     ...(child ? VACINAS.map((v) => ({ id: v.id, nome: v.nome, info: v.meses === 0 ? "Ao nascer" : `${v.meses} meses`, devida: v.meses <= ageMonths(p.nascimento), bloqueada: false })) : []),
     ...(gest ? VACINAS_GESTANTE.map((v) => ({ id: v.id, nome: v.nome, info: v.quando, devida: v.id === "g_dtpa" && (gest.semanas ?? 0) >= 20, bloqueada: v.id === "g_dtpa" && (gest.semanas ?? 0) < 20 })) : []),
@@ -86,6 +88,9 @@ function Ficha() {
         </div>
       )}
 
+      {mae && <VinculoFamiliar paciente={mae} tipo="mae" />}
+      {filho && <VinculoFamiliar paciente={filho} tipo="filho" />}
+
       {gest && <GestanteCard p={p} />}
       <PuerperioCard p={p} />
       <PeriodicaCard p={p} />
@@ -106,9 +111,10 @@ function Ficha() {
       {tab === "consultas" && (
         <div className="space-y-3">
           {isChild024(p) && (
-            <div className="card">
-              <div className="flex justify-between text-sm font-semibold"><span>Meta 24 meses</span><span>{realizadas}/9 consultas</span></div>
-              <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-success" style={{ width: `${Math.min(100, (realizadas / 9) * 100)}%` }} /></div>
+            <div className="card space-y-2">
+              <div className="flex justify-between gap-3 text-sm font-semibold"><span>Puericultura · médico/enfermeiro</span><span>{acompanhamento.clinicasTotal}/9</span></div>
+              <div className="h-2.5 overflow-hidden rounded-full bg-muted"><div className="h-full bg-success" style={{ width: `${Math.min(100, (acompanhamento.clinicasTotal / 9) * 100)}%` }} /></div>
+              <div className="flex justify-between gap-3 text-xs font-semibold text-muted-foreground"><span>Consultas odontológicas</span><span>{acompanhamento.odontologicasTotal}</span></div>
             </div>
           )}
           {gest && (
@@ -228,7 +234,8 @@ function NovaConsulta({ patient, consultas }: { patient: Patient; consultas: Ret
         <div className="flex flex-wrap gap-2">{(Object.keys(PROF_LABEL) as Profissional[]).map((k) => (
           <button type="button" key={k} onClick={() => setProfs(profs.includes(k) ? profs.filter((x) => x !== k) : [...profs, k])}
             className={`rounded-full border px-3 py-2 text-sm font-semibold ${profs.includes(k) ? "border-secondary bg-secondary text-secondary-foreground" : "bg-card"}`}>{PROF_LABEL[k]}</button>
-        ))}</div>
+          ))}</div>
+        <p className="mt-2 text-xs text-muted-foreground">Somente Médico(a) e Enfermeiro(a) contam para as metas clínicas oficiais. Dentista / Saúde Bucal fica em indicador separado.</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <div><label className="label">Data</label><input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} /></div>
@@ -321,11 +328,15 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
             if (bebe.nome.trim().length < 2) return setErr("Informe o nome do bebê.");
             if (!bebe.sexo) return setErr("Selecione o sexo do bebê.");
             const sexo: "masculino" | "feminino" = bebe.sexo;
-            update((st) => ({ ...st, patients: [...st.patients, {
-              id: uid(), nome: bebe.nome.trim(), nascimento: data, sexo, nomeMae: mae?.nome, cpf: bebe.cpf, sus: bebe.sus || undefined,
-              contato: mae?.contato, endereco: mae?.endereco, microarea: mae?.microarea, grupos: ["crianca"],
-              condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae?.nome ?? ""}`, vacinas: {},
-            }] }));
+            const bebeId = uid();
+            update((st) => ({
+              ...st,
+              patients: [...st.patients.map((x) => x.id === id ? { ...x, filhoId: bebeId } : x, {
+                id: bebeId, maeId: id, nome: bebe.nome.trim(), nascimento: data, sexo, nomeMae: mae?.nome, cpf: bebe.cpf, sus: bebe.sus || undefined,
+                contato: mae?.contato, endereco: mae?.endereco, microarea: mae?.microarea, grupos: ["crianca"],
+                condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae?.nome ?? ""}`, vacinas: {},
+              }],
+            }));
             setOpen(false); setEtapa("desfecho");
           }}>Salvar bebê</button>
           <button className="btn-outline" onClick={() => { setOpen(false); setEtapa("desfecho"); }}>Depois</button>
@@ -429,6 +440,7 @@ function PeriodicaCard({ p }: { p: Patient }) {
   const s = useAcs();
   const st = periodicaStatus(s, p);
   if (!st) return null;
+  const acompanhamento = consultaStats(s, p);
   const cor = st.nivel === "verde" ? "border-success/40 bg-success-soft text-success" : st.nivel === "amarelo" ? "border-warning/40 bg-warning-soft text-warning" : "border-destructive/40 bg-danger-soft text-destructive";
   return (
     <section className={`card flex flex-wrap items-center gap-3 ${cor}`}>
@@ -437,10 +449,25 @@ function PeriodicaCard({ p }: { p: Patient }) {
         <div className="font-display text-xl font-bold">
           {!st.ultima ? "Sem consulta registrada" : st.restam < 0 ? `Atrasada há ${-st.restam} dias` : `Faltam ${st.restam} dias`}
         </div>
-        <div className="text-xs text-foreground">Última consulta: {fmtDate(st.ultima)}</div>
+        <div className="text-xs text-foreground">Última consulta médica/enfermagem: {fmtDate(st.ultima)}</div>
+        <div className="mt-1 text-xs font-semibold text-foreground">Consultas odontológicas registradas: {acompanhamento.odontologicasTotal}</div>
       </div>
       <div><label className="label">Data da última consulta</label>
         <input type="date" className="input" value={p.ultimaConsulta ?? ""} onChange={(e) => setPaciente(p.id, (x) => ({ ...x, ultimaConsulta: e.target.value || undefined }))} /></div>
     </section>
+  );
+}
+
+function VinculoFamiliar({ paciente, tipo }: { paciente: Patient; tipo: "mae" | "filho" }) {
+  const Icon = tipo === "mae" ? HeartHandshake : Baby;
+  return (
+    <Link to="/pacientes/$id" params={{ id: paciente.id }} className="card flex items-center gap-3 border-primary/30 transition hover:border-primary">
+      <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-info-soft text-info"><Icon className="h-5 w-5" /></div>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-semibold text-muted-foreground">{tipo === "mae" ? "Mãe vinculada" : "Recém-nascido vinculado"}</div>
+        <div className="truncate font-bold">{paciente.nome}</div>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+    </Link>
   );
 }

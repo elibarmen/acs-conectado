@@ -7,9 +7,9 @@ export const Route = createFileRoute("/historico")({
   head: () => ({
     meta: [
       { title: "Histórico — ACS Conectado" },
-      { name: "description", content: "Pacientes que se mudaram, crianças que passaram de 24 meses e gestações encerradas." },
+      { name: "description", content: "Pacientes que se mudaram, crianças que saíram do acompanhamento de 0 a 24 meses e gestações encerradas." },
       { property: "og:title", content: "Histórico — ACS Conectado" },
-      { property: "og:description", content: "Pacientes que se mudaram, crianças que passaram de 24 meses e gestações encerradas." },
+      { property: "og:description", content: "Pacientes que se mudaram, crianças que saíram do acompanhamento de 0 a 24 meses e gestações encerradas." },
     ],
   }),
   component: Historico,
@@ -34,7 +34,7 @@ function Historico() {
       <Link to="/pacientes" className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground"><ArrowLeft className="h-4 w-4" /> Pacientes</Link>
       <h1 className="text-2xl font-bold">Histórico</h1>
       <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1">
-        {([["mudancas", `Mudaram (${mud.length})`], ["criancas", `> 24 meses (${cri.length})`], ["gestacoes", `Gestações (${ges.length})`]] as const).map(([k, l]) => (
+        {([["mudancas", `Mudaram (${mud.length})`], ["criancas", `Saíram de 0–24m (${cri.length})`], ["gestacoes", `Gestações (${ges.length})`]] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-1 py-2 text-xs font-semibold sm:text-sm ${tab === k ? "bg-card shadow-sm" : "text-muted-foreground"}`}>{l}</button>
         ))}
       </div>

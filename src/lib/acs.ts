@@ -193,7 +193,7 @@ const CONDITIONAL_GROUPS: GroupKey[] = ["hipertenso", "diabetico", "acamado", "d
 export const normalizedGroups = (p: Pick<Patient, "nascimento" | "sexo" | "grupos">): GroupKey[] => {
   const child = ageMonths(p.nascimento) < 144;
   const elderly = ageMonths(p.nascimento) >= 720;
-  let groups = p.grupos.filter((g) => g !== "crianca" && g !== "idoso" && g !== "geral");
+  let groups: GroupKey[] = p.grupos.filter((g) => g !== "crianca" && g !== "idoso" && g !== "geral");
   if (child || p.sexo === "masculino") groups = groups.filter((g) => g !== "gestante" && g !== "puerpera");
   if (groups.includes("gestante")) groups = groups.filter((g) => g !== "puerpera");
   if (child) groups.push("crianca");
@@ -206,10 +206,11 @@ export const visibleGroups = (p: Patient) => allCategories(state).map((g) => g.k
 /** Pacientes ativos na microárea (não mudaram). */
 export const ativos = (s: State) => s.patients.filter((p) => !p.saida);
 export const criancasEgressas = (s: State) =>
-  s.patients.filter((p) => !isChild(p) && p.grupos.includes("crianca"));
+  s.patients.filter((p) => !isChild024(p) && p.grupos.includes("crianca"));
 export const dataQueCompletou24m = (p: Patient) => {
   const d = new Date(p.nascimento + "T00:00:00");
-  d.setFullYear(d.getFullYear() + 12);
+  d.setFullYear(d.getFullYear() + 2);
+  d.setDate(d.getDate() + 1);
   return d.toISOString().slice(0, 10);
 };
 export const ageDays = (iso: string) => diffDays(todayISO(), iso);

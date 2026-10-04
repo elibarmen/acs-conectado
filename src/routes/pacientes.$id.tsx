@@ -216,7 +216,7 @@ function NovaConsulta({ patient, consultas }: { patient: Patient; consultas: Ret
   const [obs, setObs] = useState("");
   const [pa, setPa] = useState("");
   const [peso, setPeso] = useState("");
-  const alturas = consultas.filter((c) => c.patientId === patient.id && c.status === "realizada" && c.altura).sort((a, b) => b.data.localeCompare(a.data));
+  const alturas = consultas.filter((c, i, list) => c.patientId === patient.id && c.status === "realizada" && c.altura && list.findIndex((x) => x.patientId === c.patientId && x.data === c.data && x.altura === c.altura) === i).sort((a, b) => b.data.localeCompare(a.data));
   const [altura, setAltura] = useState(alturas[0]?.altura ?? "");
   const [corrigirAltura, setCorrigirAltura] = useState(false);
   if (!open) return <button onClick={() => setOpen(true)} className="btn-secondary w-full">+ Registrar consulta</button>;
@@ -288,7 +288,7 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
   const [data, setData] = useState(todayISO());
   const [motivo, setMotivo] = useState("");
   const [etapa, setEtapa] = useState<"desfecho" | "bebe">("desfecho");
-  const [bebe, setBebe] = useState({ nome: "", cpf: "", sus: "", condicoes: "" });
+  const [bebe, setBebe] = useState({ nome: "", sexo: "" as "" | "masculino" | "feminino", cpf: "", sus: "", condicoes: "" });
   const [err, setErr] = useState<string | null>(null);
   if (!open) return !ativa ? null : <button className="btn-outline w-full" onClick={() => setOpen(true)}>Finalizar gestação / Converter para puérpera</button>;
 
@@ -308,6 +308,7 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
         <p className="text-xs text-muted-foreground">Entra automaticamente em Crianças 0–24m com a marcação "Recém-nascido". Nascimento: {fmtDate(data)}.</p>
         <div><label className="label">Nome do bebê *</label><input className="input" value={bebe.nome} maxLength={120} onChange={(e) => setBebe({ ...bebe, nome: e.target.value })} /></div>
         <div className="grid gap-3 sm:grid-cols-2">
+          <div><label className="label">Sexo *</label><select className="input" value={bebe.sexo} onChange={(e) => setBebe({ ...bebe, sexo: e.target.value as typeof bebe.sexo })}><option value="">Selecione</option><option value="feminino">Feminino</option><option value="masculino">Masculino</option></select></div>
           <div><label className="label">CPF (se já tiver)</label><input inputMode="numeric" className="input" value={bebe.cpf} onChange={(e) => setBebe({ ...bebe, cpf: formatCpf(e.target.value) })} /></div>
           <div><label className="label">Cartão SUS</label><input inputMode="numeric" className="input" value={bebe.sus} maxLength={20} onChange={(e) => setBebe({ ...bebe, sus: e.target.value })} /></div>
         </div>
@@ -316,8 +317,9 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
         <div className="flex gap-2">
           <button className="btn-primary flex-1" onClick={() => {
             if (bebe.nome.trim().length < 2) return setErr("Informe o nome do bebê.");
+            if (!bebe.sexo) return setErr("Selecione o sexo do bebê.");
             update((st) => ({ ...st, patients: [...st.patients, {
-              id: uid(), nome: bebe.nome.trim(), nascimento: data, cpf: bebe.cpf, sus: bebe.sus || undefined,
+              id: uid(), nome: bebe.nome.trim(), nascimento: data, sexo: bebe.sexo, nomeMae: mae?.nome, cpf: bebe.cpf, sus: bebe.sus || undefined,
               contato: mae?.contato, endereco: mae?.endereco, microarea: mae?.microarea, grupos: ["crianca"],
               condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae?.nome ?? ""}`, vacinas: {},
             }] }));

@@ -10,7 +10,7 @@ type Props = { initial?: Patient; onSubmit: (p: Omit<Patient, "id" | "vacinas">)
 export function PatientForm({ initial, onSubmit, submitLabel }: Props) {
   const [f, setF] = useState({
     nome: initial?.nome ?? "", nascimento: initial?.nascimento ?? "", cpf: initial?.cpf ?? "", sus: initial?.sus ?? "",
-    sexo: initial?.sexo ?? "", nomeMae: initial?.nomeMae ?? "",
+    sexo: initial?.sexo ?? ("" as "" | "masculino" | "feminino"), nomeMae: initial?.nomeMae ?? "",
     contato: initial?.contato ?? "", endereco: initial?.endereco ?? "", microarea: initial?.microarea ?? "", condicoes: initial?.condicoes ?? "",
   });
   const s = useAcs();
@@ -38,6 +38,7 @@ export function PatientForm({ initial, onSubmit, submitLabel }: Props) {
     if (!f.sexo) return setErr("Selecione o sexo.");
     if (f.nomeMae.trim().length < 3) return setErr("Informe o nome da mãe.");
     if (onlyDigits(f.cpf).length !== 11) return setErr("CPF deve ter 11 dígitos.");
+    if (grupos.includes("puerpera") && (!puer.parto || !puer.tipoParto || !puer.situacao || !puer.localParto?.trim())) return setErr("Preencha todos os dados do parto da puérpera.");
     const cleanGroups = normalizedGroups({ nascimento: f.nascimento, sexo: f.sexo, grupos });
     setErr(null);
     onSubmit({
@@ -58,11 +59,15 @@ export function PatientForm({ initial, onSubmit, submitLabel }: Props) {
         <h2 className="font-bold">Identificação</h2>
         <div><label className="label">Nome completo *</label><input className="input" value={f.nome} onChange={set("nome")} maxLength={120} /></div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <div><label className="label">Data de nascimento *</label><input type="date" className="input" value={f.nascimento} onChange={set("nascimento")} />
+          <div><label className="label">Data de nascimento *</label><input type="date" className="input" value={f.nascimento} onChange={(e) => {
+            const nascimento = e.target.value;
+            setF({ ...f, nascimento });
+            if (nascimento && ageMonths(nascimento) < 144) setGrupos(grupos.filter((g) => g !== "gestante" && g !== "puerpera" && g !== "idoso"));
+          }} />
             {f.nascimento && <p className="mt-1 text-xs font-semibold text-primary">Idade: {ageLabel(f.nascimento)}</p>}</div>
           <div><label className="label">CPF *</label><input inputMode="numeric" className="input" value={f.cpf} onChange={set("cpf")} placeholder="000.000.000-00" /></div>
           <div><label className="label">Sexo *</label><select className="input" value={f.sexo} onChange={(e) => {
-            const sexo = e.target.value;
+            const sexo = e.target.value as "" | "masculino" | "feminino";
             setF({ ...f, sexo });
             if (sexo === "masculino") setGrupos(grupos.filter((g) => g !== "gestante" && g !== "puerpera"));
           }}><option value="">Selecione</option><option value="feminino">Feminino</option><option value="masculino">Masculino</option></select></div>

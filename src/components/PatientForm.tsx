@@ -1,6 +1,6 @@
 import { useState } from "react";
 import {
-  ageLabel, allCategories, dppFromDum, fmtDate, formatCpf, gestIG, igLabel, isChild, normalizedGroups, onlyDigits, todayISO, useAcs,
+  ageLabel, ageMonths, allCategories, dppFromDum, fmtDate, formatCpf, gestIG, igLabel, isChild, normalizedGroups, onlyDigits, todayISO, useAcs,
   type GroupKey, type Patient,
 } from "@/lib/acs";
 import { SimNao } from "@/components/SimNao";

@@ -331,7 +331,7 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
             const bebeId = uid();
             update((st) => ({
               ...st,
-              patients: [...st.patients.map((x) => x.id === id ? { ...x, filhoId: bebeId } : x, {
+              patients: [...st.patients.map((x) => x.id === id ? { ...x, filhoId: bebeId } : x), {
                 id: bebeId, maeId: id, nome: bebe.nome.trim(), nascimento: data, sexo, nomeMae: mae?.nome, cpf: bebe.cpf, sus: bebe.sus || undefined,
                 contato: mae?.contato, endereco: mae?.endereco, microarea: mae?.microarea, grupos: ["crianca"],
                 condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae?.nome ?? ""}`, vacinas: {},

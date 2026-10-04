@@ -36,7 +36,7 @@ function Ficha() {
   const semConsultaMes = child && !cs.some((c) => c.status === "realizada" && sameMonth(c.data));
   const listaVac = [
     ...(child ? VACINAS.map((v) => ({ id: v.id, nome: v.nome, info: v.meses === 0 ? "Ao nascer" : `${v.meses} meses`, devida: v.meses <= ageMonths(p.nascimento) })) : []),
-    ...(gest ? VACINAS_GESTANTE.map((v) => ({ id: v.id, nome: v.nome, info: v.quando, devida: v.id === "g_dtpa" && (gest.semanas ?? 0) >= 20 })) : []),
+    ...(gest ? VACINAS_GESTANTE.map((v) => ({ id: v.id, nome: v.nome, info: v.quando, devida: v.id === "g_dtpa" && (gest.semanas ?? 0) >= 20, bloqueada: v.id === "g_dtpa" && (gest.semanas ?? 0) < 20 })) : []),
   ];
 
   if (edit)
@@ -82,6 +82,9 @@ function Ficha() {
         </div>
       )}
 
+      {gest && <GestanteCard p={p} />}
+      <PuerperioCard p={p} />
+      <PeriodicaCard p={p} />
       {gest && !p.saida && <EncerrarGestacao id={p.id} semanas={gest.semanas} />}
 
       {semConsultaMes && (
@@ -133,6 +136,7 @@ function Ficha() {
                   <StatusBadge s={c.status} />
                 </div>
                 <div className="text-xs text-muted-foreground">{fmtDate(c.data)}</div>
+                {(c.pa || c.peso) && <p className="mt-1 text-xs font-semibold">{c.pa ? `PA ${c.pa}` : ""}{c.pa && c.peso ? " · " : ""}{c.peso ? `Peso ${c.peso} kg` : ""}</p>}
                 {c.observacao && <p className="mt-1 text-sm">{c.observacao}</p>}
                 <select className="mt-2 rounded-lg border bg-card px-2 py-1 text-xs" value={c.status}
                   onChange={(e) => update((st) => ({ ...st, consultas: st.consultas.map((x) => (x.id === c.id ? { ...x, status: e.target.value as StatusConsulta } : x)) }))}>
@@ -162,7 +166,7 @@ function Ficha() {
             }) }));
             return (
               <div key={v.id} className={`flex items-center gap-3 rounded-2xl border p-3 ${d ? "border-success/40 bg-success-soft" : "border-destructive/30 bg-danger-soft"}`}>
-                <button onClick={() => setV(d ? undefined : todayISO())} aria-label={d ? "Desmarcar" : "Marcar tomada"}
+                <button disabled={v.bloqueada && !d} onClick={() => setV(d ? undefined : todayISO())} aria-label={d ? "Desmarcar" : "Marcar tomada"}
                   className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${d ? "bg-success text-primary-foreground" : "bg-destructive text-destructive-foreground"}`}>
                   {d ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
                 </button>
@@ -224,10 +228,15 @@ function NovaConsulta({ patientId }: { patientId: string }) {
             {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select></div>
       </div>
-      <div><label className="label">Observação / justificativa de falta</label><textarea className="input min-h-20 py-2" value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} /></div>
+      <div className="grid grid-cols-2 gap-3">
+        <div><label className="label">PA</label><input className="input" value={pa} maxLength={10} placeholder="120/80" onChange={(e) => setPa(e.target.value)} /></div>
+        <div><label className="label">Peso (kg)</label><input inputMode="decimal" className="input" value={peso} maxLength={6} onChange={(e) => setPeso(e.target.value)} /></div>
+      </div>
+      <div><label className="label">Notas / justificativa de falta</label><textarea className="input min-h-20 py-2" value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} /></div>
       <div className="flex gap-2">
         <button className="btn-primary flex-1" disabled={!profs.length || !data} onClick={() => {
-          update((st) => ({ ...st, consultas: [...st.consultas, ...profs.map((pr) => ({ id: uid(), patientId, data, profissional: pr, status, observacao: obs.trim() || undefined }))] }));
+          update((st) => ({ ...st, consultas: [...st.consultas, ...profs.map((pr) => ({ id: uid(), patientId, data, profissional: pr, status, observacao: obs.trim() || undefined, pa: pa.trim() || undefined, peso: peso.trim() || undefined }))] }));
+          setPa(""); setPeso("");
           setOpen(false); setObs("");
         }}>Salvar</button>
         <button className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button>
@@ -262,11 +271,53 @@ function MudancaArea({ id }: { id: string }) {
 }
 
 function EncerrarGestacao({ id, semanas }: { id: string; semanas: number | null }) {
+  const s = useAcs();
+  const mae = s.patients.find((x) => x.id === id);
   const [open, setOpen] = useState(false);
   const [tipo, setTipo] = useState<DesfechoGestacao>("finalizada");
   const [data, setData] = useState(todayISO());
   const [motivo, setMotivo] = useState("");
-  if (!open) return <button className="btn-outline w-full" onClick={() => setOpen(true)}>Finalizar gestação</button>;
+  const [etapa, setEtapa] = useState<"desfecho" | "bebe">("desfecho");
+  const [bebe, setBebe] = useState({ nome: "", cpf: "", sus: "", condicoes: "" });
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) return <button className="btn-outline w-full" onClick={() => setOpen(true)}>Finalizar gestação / Converter para puérpera</button>;
+
+  const encerrar = (converter: boolean) =>
+    update((st) => ({ ...st, patients: st.patients.map((x) => x.id !== id ? x : {
+      ...x,
+      grupos: [...x.grupos.filter((g) => g !== "gestante"), ...(converter && !x.grupos.includes("puerpera") ? (["puerpera"] as const) : [])],
+      gestante: undefined,
+      puerperio: converter ? { parto: data, local: "domicilio" } : x.puerperio,
+      gestacoesEncerradas: [...(x.gestacoesEncerradas ?? []), { data, tipo, motivo: motivo.trim() || undefined, dpp: x.gestante?.dpp, semanas }],
+    }) }));
+
+  if (etapa === "bebe")
+    return (
+      <div className="card space-y-3 border-primary/40">
+        <h2 className="font-bold">Cadastrar recém-nascido(a)</h2>
+        <p className="text-xs text-muted-foreground">Entra automaticamente em Crianças 0–24m com a marcação "Recém-nascido". Nascimento: {fmtDate(data)}.</p>
+        <div><label className="label">Nome do bebê *</label><input className="input" value={bebe.nome} maxLength={120} onChange={(e) => setBebe({ ...bebe, nome: e.target.value })} /></div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><label className="label">CPF (se já tiver)</label><input inputMode="numeric" className="input" value={bebe.cpf} onChange={(e) => setBebe({ ...bebe, cpf: formatCpf(e.target.value) })} /></div>
+          <div><label className="label">Cartão SUS</label><input inputMode="numeric" className="input" value={bebe.sus} maxLength={20} onChange={(e) => setBebe({ ...bebe, sus: e.target.value })} /></div>
+        </div>
+        <div><label className="label">Condições especiais / alergias</label><textarea className="input min-h-16 py-2" value={bebe.condicoes} maxLength={2000} onChange={(e) => setBebe({ ...bebe, condicoes: e.target.value })} /></div>
+        {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
+        <div className="flex gap-2">
+          <button className="btn-primary flex-1" onClick={() => {
+            if (bebe.nome.trim().length < 2) return setErr("Informe o nome do bebê.");
+            update((st) => ({ ...st, patients: [...st.patients, {
+              id: uid(), nome: bebe.nome.trim(), nascimento: data, cpf: bebe.cpf, sus: bebe.sus || undefined,
+              contato: mae?.contato, endereco: mae?.endereco, microarea: mae?.microarea, grupos: ["crianca"],
+              condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae?.nome ?? ""}`, vacinas: {},
+            }] }));
+            setOpen(false); setEtapa("desfecho");
+          }}>Salvar bebê</button>
+          <button className="btn-outline" onClick={() => { setOpen(false); setEtapa("desfecho"); }}>Depois</button>
+        </div>
+      </div>
+    );
+
   return (
     <div className="card space-y-3">
       <h2 className="font-bold">Finalizar gestação</h2>
@@ -276,16 +327,105 @@ function EncerrarGestacao({ id, semanas }: { id: string; semanas: number | null 
             className={`rounded-xl border px-3 py-2 text-left text-sm font-semibold ${tipo === k ? "border-primary bg-accent text-accent-foreground" : "bg-card"}`}>{DESFECHO_LABEL[k]}</button>
         ))}
       </div>
-      <div><label className="label">Data</label><input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} /></div>
+      <div><label className="label">{tipo === "interrompida" ? "Data" : "Data do parto"}</label><input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} /></div>
       <div><label className="label">{tipo === "finalizada" ? "Observação" : "Motivo"}</label>
         <textarea className="input min-h-20 py-2" value={motivo} maxLength={500} onChange={(e) => setMotivo(e.target.value)} placeholder={tipo === "antecipada" ? "Ex: pré-eclâmpsia, bolsa rompeu com 34 semanas" : ""} /></div>
       <div className="flex gap-2">
-        <button className="btn-primary flex-1" onClick={() => update((st) => ({ ...st, patients: st.patients.map((x) => x.id !== id ? x : {
-          ...x, grupos: x.grupos.filter((g) => g !== "gestante"), gestante: undefined,
-          gestacoesEncerradas: [...(x.gestacoesEncerradas ?? []), { data, tipo, motivo: motivo.trim() || undefined, dpp: x.gestante?.dpp, semanas }],
-        }) }))}>Confirmar</button>
+        <button className="btn-primary flex-1" onClick={() => {
+          const converter = tipo !== "interrompida";
+          encerrar(converter);
+          if (converter) setEtapa("bebe"); else setOpen(false);
+        }}>{tipo === "interrompida" ? "Confirmar" : "Converter para puérpera"}</button>
         <button className="btn-outline" onClick={() => setOpen(false)}>Cancelar</button>
       </div>
     </div>
+  );
+}
+
+function setPaciente(id: string, fn: (p: Patient) => Patient) {
+  update((st) => ({ ...st, patients: st.patients.map((x) => (x.id === id ? fn(x) : x)) }));
+}
+
+function GestanteCard({ p }: { p: Patient }) {
+  const ig = gestIG(p);
+  const sem = ig?.semanas ?? 0;
+  const dpp = gestDpp(p);
+  const ex = p.gestante?.exames ?? {};
+  const setG = (patch: Partial<NonNullable<Patient["gestante"]>>) => setPaciente(p.id, (x) => ({ ...x, gestante: { ...x.gestante, ...patch } }));
+  return (
+    <section className="card space-y-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div><div className="label">Idade gestacional</div><div className="font-display text-lg font-bold text-primary">{igLabel(ig)}</div></div>
+        <div><div className="label">DPP</div><div className="font-display text-lg font-bold">{fmtDate(dpp)}</div></div>
+        <div><div className="label">DUM</div><div className="font-semibold">{fmtDate(p.gestante?.dum)}</div></div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm font-semibold">Captação precoce (até 12 semanas)</span>
+        <SimNao value={p.gestante?.captacaoPrecoce} onChange={(v) => setG({ captacaoPrecoce: v })} />
+      </div>
+      <div className="space-y-2">
+        <div className="label">Exames e vacina</div>
+        {EXAMES_GESTANTE.map((e) => (
+          <div key={e.id} className="flex items-center justify-between gap-2 border-b pb-2 last:border-0">
+            <span className="text-sm">{e.nome}</span>
+            <SimNao value={ex[e.id]} onChange={(v) => setG({ exames: { ...ex, [e.id]: v } })} />
+          </div>
+        ))}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm">dTpa (a partir da 20ª semana){sem < 20 && <span className="block text-xs text-muted-foreground">Libera com 20 semanas</span>}</span>
+          <SimNao disabled={sem < 20} value={p.vacinas["g_dtpa"] ? true : sem >= 20 ? false : undefined}
+            onChange={(v) => setPaciente(p.id, (x) => {
+              const vac = { ...x.vacinas };
+              if (v) vac["g_dtpa"] = vac["g_dtpa"] ?? todayISO(); else delete vac["g_dtpa"];
+              return { ...x, vacinas: vac };
+            })} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PuerperioCard({ p }: { p: Patient }) {
+  const st = puerperioStatus(p);
+  if (!st || !p.puerperio) return null;
+  const pu = p.puerperio;
+  const setP = (patch: Partial<NonNullable<Patient["puerperio"]>>) => setPaciente(p.id, (x) => ({ ...x, puerperio: { ...pu, ...patch } }));
+  const cor = st.status === "concluida" ? "border-success/40 bg-success-soft" : st.status === "atraso" ? "border-destructive/40 bg-danger-soft" : st.restam <= 7 ? "border-warning/40 bg-warning-soft" : "";
+  return (
+    <section className={`card space-y-3 ${cor}`}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-bold">1ª consulta puerperal e do RN</h2>
+        <span className="text-sm font-bold">{st.status === "concluida" ? "Concluída" : st.status === "atraso" ? `Em atraso (${-st.restam} dias)` : `Pendente · faltam ${st.restam} dias`}</span>
+      </div>
+      <p className="text-xs text-muted-foreground">Parto em {fmtDate(pu.parto)} · prazo da equipe ESF (médico, enfermeira, ACS, técnico): {fmtDate(st.limite)}</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div><label className="label">Data prevista</label><input type="date" className="input" value={pu.consultaPrevista ?? ""} onChange={(e) => setP({ consultaPrevista: e.target.value || undefined })} /></div>
+        <div><label className="label">Local</label>
+          <select className="input" value={pu.local ?? "domicilio"} onChange={(e) => setP({ local: e.target.value as "domicilio" | "posto" })}>
+            <option value="domicilio">Domicílio</option><option value="posto">Posto de Saúde</option>
+          </select></div>
+        <div><label className="label">Realizada?</label><SimNao value={pu.concluida ?? false} onChange={(v) => setP({ concluida: v })} /></div>
+      </div>
+    </section>
+  );
+}
+
+function PeriodicaCard({ p }: { p: Patient }) {
+  const s = useAcs();
+  const st = periodicaStatus(s, p);
+  if (!st) return null;
+  const cor = st.nivel === "verde" ? "border-success/40 bg-success-soft text-success" : st.nivel === "amarelo" ? "border-warning/40 bg-warning-soft text-warning" : "border-destructive/40 bg-danger-soft text-destructive";
+  return (
+    <section className={`card flex flex-wrap items-center gap-3 ${cor}`}>
+      <div className="min-w-0 flex-1">
+        <div className="text-xs font-bold uppercase tracking-wide">Consulta periódica · a cada {st.prazo === 180 ? "6 meses" : "1 ano"}</div>
+        <div className="font-display text-xl font-bold">
+          {!st.ultima ? "Sem consulta registrada" : st.restam < 0 ? `Atrasada há ${-st.restam} dias` : `Faltam ${st.restam} dias`}
+        </div>
+        <div className="text-xs text-foreground">Última consulta: {fmtDate(st.ultima)}</div>
+      </div>
+      <div><label className="label">Data da última consulta</label>
+        <input type="date" className="input" value={p.ultimaConsulta ?? ""} onChange={(e) => setPaciente(p.id, (x) => ({ ...x, ultimaConsulta: e.target.value || undefined }))} /></div>
+    </section>
   );
 }

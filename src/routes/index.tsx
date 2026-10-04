@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { AlertTriangle, AlertCircle, CheckCircle2, Circle, HeartPulse, ChevronRight } from "lucide-react";
 import { AcsHeader } from "@/components/AcsHeader";
-import { allCategories, ativos, hasGroup, computeAlerts, fmtDate, todayISO, update, useAcs } from "@/lib/acs";
+import { allCategories, ativos, hasGroup, isChild024, computeAlerts, fmtDate, todayISO, update, useAcs } from "@/lib/acs";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -10,6 +10,8 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "Indicadores, alertas críticos e tarefas de campo da sua microárea." },
       { property: "og:title", content: "Painel — ACS Conectado" },
       { property: "og:description", content: "Indicadores, alertas críticos e tarefas de campo da sua microárea." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Dashboard,
@@ -32,6 +34,7 @@ function Dashboard() {
             <Link key={g.key} to="/pacientes" search={{ cat: g.key }} className="card p-3 transition hover:border-primary">
               <div className="font-display text-2xl font-bold text-primary">{ativos(s).filter((p) => hasGroup(p, g.key)).length}</div>
               <div className="text-xs font-semibold text-muted-foreground">{g.label}</div>
+              {g.key === "crianca" && <div className="mt-2 border-t pt-2 text-xs font-bold text-secondary">{ativos(s).filter(isChild024).length} de 0 a 24 meses</div>}
             </Link>
           ))}
         </div>

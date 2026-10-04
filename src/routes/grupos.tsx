@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CalendarDays, MapPin, MessageCircle, Trash2, Copy } from "lucide-react";
-import { allCategories, ativos, hasGroup, fmtDate, groupLabel, todayISO, uid, update, useAcs, waLink, type GroupKey, type Grupo } from "@/lib/acs";
+import { allCategories, ativos, hasGroup, fmtDate, groupLabel, onlyDigits, todayISO, uid, update, useAcs, waLink, type GroupKey, type Grupo } from "@/lib/acs";
 
 export const Route = createFileRoute("/grupos")({
   head: () => ({
@@ -10,6 +10,8 @@ export const Route = createFileRoute("/grupos")({
       { name: "description", content: "Grupos operativos com datas, participantes e avisos rápidos por WhatsApp." },
       { property: "og:title", content: "Grupos operativos — ACS Conectado" },
       { property: "og:description", content: "Grupos operativos com datas, participantes e avisos rápidos por WhatsApp." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Grupos,
@@ -21,6 +23,7 @@ const msg = (g: Grupo, nome: string) =>
 function Grupos() {
   const s = useAcs();
   const [f, setF] = useState({ nome: "", categoria: "gestante" as GroupKey, data: todayISO(), hora: "", local: "" });
+  const [buscas, setBuscas] = useState<Record<string, string>>({});
 
   return (
     <div className="space-y-4">
@@ -46,7 +49,10 @@ function Grupos() {
       </form>
 
       {s.grupos.map((g) => {
-        const elegiveis = ativos(s).filter((p) => hasGroup(p, g.categoria) || g.participantes.includes(p.id));
+        const busca = buscas[g.id] ?? "";
+        const termo = busca.trim().toLocaleLowerCase("pt-BR");
+        const digits = onlyDigits(busca);
+        const elegiveis = ativos(s).filter((p) => !termo || p.nome.toLocaleLowerCase("pt-BR").includes(termo) || (digits && (onlyDigits(p.cpf).includes(digits) || onlyDigits(p.sus).includes(digits))));
         return (
           <section key={g.id} className="card space-y-3">
             <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
@@ -63,8 +69,15 @@ function Grupos() {
             <button type="button" className="btn-outline w-full sm:w-auto" onClick={() => navigator.clipboard?.writeText(msg(g, "participante"))}>
               <Copy className="h-4 w-4" /> Copiar aviso geral
             </button>
+            <div className="space-y-2 rounded-xl bg-muted p-3">
+              <div className="label">Adicionar em lote por categoria</div>
+              <div className="flex flex-wrap gap-2">{allCategories(s).map((cat) => (
+                <button key={cat.key} type="button" className="rounded-full border bg-card px-3 py-1.5 text-xs font-semibold" onClick={() => update((st) => ({ ...st, grupos: st.grupos.map((x) => x.id !== g.id ? x : { ...x, participantes: [...new Set([...x.participantes, ...ativos(st).filter((p) => hasGroup(p, cat.key)).map((p) => p.id)])] }) }))}>{cat.short}</button>
+              ))}</div>
+            </div>
+            <div><label className="label">Buscar participante</label><input className="input" value={busca} maxLength={120} placeholder="Nome, CPF ou CNS" onChange={(e) => setBuscas({ ...buscas, [g.id]: e.target.value })} /></div>
             <div className="divide-y rounded-xl border">
-              {elegiveis.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum paciente nesta categoria.</p>}
+              {elegiveis.length === 0 && <p className="p-3 text-sm text-muted-foreground">Nenhum paciente encontrado.</p>}
               {elegiveis.map((p) => {
                 const on = g.participantes.includes(p.id);
                 return (

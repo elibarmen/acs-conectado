@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Search, ChevronRight, AlertTriangle, UserPlus } from "lucide-react";
-import { allCategories, isRN, ageLabel, ativos, computeAlerts, groupLabel, hasGroup, useAcs, visibleGroups, type GroupKey } from "@/lib/acs";
+import { allCategories, isChild024, isRN, ageLabel, ativos, computeAlerts, groupLabel, hasGroup, useAcs, visibleGroups, type GroupKey } from "@/lib/acs";
 
 export const Route = createFileRoute("/pacientes/")({
   validateSearch: (s: Record<string, unknown>): { cat?: string | undefined } => ({ cat: typeof s["cat"] === "string" ? s["cat"] : undefined }),
@@ -11,6 +11,8 @@ export const Route = createFileRoute("/pacientes/")({
       { name: "description", content: "Lista de pacientes da microárea com filtros por grupo prioritário." },
       { property: "og:title", content: "Pacientes — ACS Conectado" },
       { property: "og:description", content: "Lista de pacientes da microárea com filtros por grupo prioritário." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Pacientes,
@@ -60,7 +62,7 @@ function Pacientes() {
                 {alertIds.has(p.id) && <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />}
               </div>
               <div className="text-xs text-muted-foreground">{ageLabel(p.nascimento)} · CPF {p.cpf}</div>
-              <div className="mt-1 flex flex-wrap gap-1">{isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
+               <div className="mt-1 flex flex-wrap gap-1">{isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}{isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
           </Link>

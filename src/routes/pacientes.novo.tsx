@@ -9,6 +9,8 @@ export const Route = createFileRoute("/pacientes/novo")({
       { name: "description", content: "Cadastro de paciente com grupos prioritários e condições especiais." },
       { property: "og:title", content: "Cadastrar paciente — ACS Conectado" },
       { property: "og:description", content: "Cadastro de paciente com grupos prioritários e condições especiais." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Novo,

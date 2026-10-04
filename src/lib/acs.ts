@@ -7,7 +7,7 @@ export type Categoria = { key: GroupKey; label: string; short: string; custom?: 
 export const GROUPS: Categoria[] = [
   { key: "gestante", label: "Gestantes", short: "Gestante" },
   { key: "puerpera", label: "Puérperas", short: "Puérpera" },
-  { key: "crianca", label: "Crianças 0–24m", short: "Criança" },
+  { key: "crianca", label: "Crianças (até 11 anos)", short: "Criança" },
   { key: "hipertenso", label: "Hipertensos", short: "Hipertenso" },
   { key: "diabetico", label: "Diabéticos", short: "Diabético" },
   { key: "idoso", label: "Idosos (60+)", short: "Idoso" },
@@ -23,6 +23,8 @@ export type Patient = {
   nome: string;
   nascimento: string;
   cpf: string;
+  sexo?: "masculino" | "feminino" | undefined;
+  nomeMae?: string | undefined;
   sus?: string | undefined;
   contato?: string | undefined;
   endereco?: string | undefined;
@@ -32,7 +34,12 @@ export type Patient = {
     dum?: string | undefined; dpp?: string | undefined; igSemanas?: string | undefined; preNatal?: string | undefined;
     captacaoPrecoce?: boolean | undefined; exames?: Record<string, boolean> | undefined;
   } | undefined;
-  puerperio?: { parto: string; consultaPrevista?: string | undefined; local?: "domicilio" | "posto" | undefined; concluida?: boolean | undefined } | undefined;
+  puerperio?: {
+    parto: string; consultaPrevista?: string | undefined; local?: "domicilio" | "posto" | undefined; concluida?: boolean | undefined;
+    tipoParto?: "normal" | "cesarea" | "perda" | undefined;
+    situacao?: "termo" | "prematuro" | "pos_termo" | undefined;
+    localParto?: string | undefined;
+  } | undefined;
   /** Data da última consulta informada manualmente (hipertensos, diabéticos, idosos). */
   ultimaConsulta?: string | undefined;
   cuidados?: { observacoes?: string | undefined; frequencia?: string | undefined } | undefined;
@@ -53,7 +60,7 @@ export type Profissional = "medico" | "enfermeiro" | "dentista";
 export const PROF_LABEL: Record<Profissional, string> = { medico: "Médico(a)", enfermeiro: "Enfermeiro(a)", dentista: "Dentista" };
 export type StatusConsulta = "realizada" | "agendada" | "falta";
 export const STATUS_LABEL: Record<StatusConsulta, string> = { realizada: "Realizada", agendada: "Agendada", falta: "Falta" };
-export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string | undefined; pa?: string | undefined; peso?: string | undefined };
+export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string | undefined; pa?: string | undefined; peso?: string | undefined; altura?: string | undefined };
 export type Tarefa = { id: string; titulo: string; patientId?: string | undefined; prazo?: string | undefined; hora?: string | undefined; done: boolean };
 export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
 export type PerfilAcs = { nome?: string | undefined; area?: string | undefined; microarea?: string | undefined };
@@ -115,12 +122,15 @@ export function gestStats(s: State, p: Patient) {
   const dpp = gestDpp(p);
   const inicio = dpp ? addDays(dpp, -280) : "0000";
   const feitas = s.consultas.filter((c) => c.patientId === p.id && c.status === "realizada" && c.data >= inicio);
+  const preNatal = feitas.filter((c) => c.profissional === "medico" || c.profissional === "enfermeiro");
+  const odontologicas = feitas.filter((c) => c.profissional === "dentista");
   const metaMes = semanas != null && semanas >= 30 ? 2 : 1;
   return {
     semanas,
-    total: feitas.length,
-    dentista: feitas.some((c) => c.profissional === "dentista"),
-    mes: feitas.filter((c) => sameMonth(c.data)).length,
+    total: preNatal.length,
+    dentista: odontologicas.length > 0,
+    dentistaTotal: odontologicas.length,
+    mes: preNatal.filter((c) => sameMonth(c.data)).length,
     metaMes,
   };
 }
@@ -175,10 +185,23 @@ export const ageLabel = (iso: string) => {
   return m <= 24 ? `${m} ${m === 1 ? "mês" : "meses"}` : `${Math.floor(m / 12)} anos`;
 };
 export const fmtDate = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "—");
-/** Criança só pertence ao grupo enquanto tiver até 24 meses; depois sai automaticamente para o histórico. */
-export const isChild = (p: Patient) => ageMonths(p.nascimento) <= 24;
-export const hasGroup = (p: Patient, g: GroupKey) =>
-  g === "crianca" ? isChild(p) : g === "idoso" ? p.grupos.includes(g) || ageMonths(p.nascimento) >= 720 : p.grupos.includes(g);
+/** Criança: do nascimento até o dia anterior ao 12º aniversário. */
+export const isChild = (p: Patient) => ageMonths(p.nascimento) < 144;
+export const isChild024 = (p: Patient) => ageMonths(p.nascimento) <= 24;
+export const isElderly = (p: Patient) => ageMonths(p.nascimento) >= 720;
+const CONDITIONAL_GROUPS: GroupKey[] = ["hipertenso", "diabetico", "acamado", "domiciliado", "gestante", "puerpera"];
+export const normalizedGroups = (p: Pick<Patient, "nascimento" | "sexo" | "grupos">): GroupKey[] => {
+  const child = ageMonths(p.nascimento) < 144;
+  const elderly = ageMonths(p.nascimento) >= 720;
+  let groups = p.grupos.filter((g) => g !== "crianca" && g !== "idoso" && g !== "geral");
+  if (child || p.sexo === "masculino") groups = groups.filter((g) => g !== "gestante" && g !== "puerpera");
+  if (groups.includes("gestante")) groups = groups.filter((g) => g !== "puerpera");
+  if (child) groups.push("crianca");
+  else if (elderly) groups.push("idoso");
+  if (!child && !elderly && !CONDITIONAL_GROUPS.some((g) => groups.includes(g))) groups.push("geral");
+  return [...new Set(groups)];
+};
+export const hasGroup = (p: Patient, g: GroupKey) => normalizedGroups(p).includes(g);
 export const visibleGroups = (p: Patient) => allCategories(state).map((g) => g.key).filter((g) => hasGroup(p, g));
 /** Pacientes ativos na microárea (não mudaram). */
 export const ativos = (s: State) => s.patients.filter((p) => !p.saida);
@@ -186,12 +209,12 @@ export const criancasEgressas = (s: State) =>
   s.patients.filter((p) => !isChild(p) && p.grupos.includes("crianca"));
 export const dataQueCompletou24m = (p: Patient) => {
   const d = new Date(p.nascimento + "T00:00:00");
-  d.setMonth(d.getMonth() + 25);
+  d.setFullYear(d.getFullYear() + 12);
   return d.toISOString().slice(0, 10);
 };
 export const ageDays = (iso: string) => diffDays(todayISO(), iso);
-/** Recém-nascido: até 28 dias de vida; depois segue como criança 0–24m. */
-export const isRN = (p: Patient) => ageDays(p.nascimento) <= 28;
+/** Recém-nascido: de 0 a 28 dias completos. */
+export const isRN = (p: Patient) => ageDays(p.nascimento) >= 0 && ageDays(p.nascimento) <= 28;
 
 /** Prazo da 1ª consulta puerperal / do RN: 30 dias após o parto. */
 export function puerperioStatus(p: Patient) {

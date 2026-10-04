@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CalendarDays, MapPin, MessageCircle, Trash2, Copy } from "lucide-react";
-import { GROUPS, ativos, hasGroup, fmtDate, groupLabel, todayISO, uid, update, useAcs, waLink, type GroupKey, type Grupo } from "@/lib/acs";
+import { allCategories, ativos, hasGroup, fmtDate, groupLabel, todayISO, uid, update, useAcs, waLink, type GroupKey, type Grupo } from "@/lib/acs";
 
 export const Route = createFileRoute("/grupos")({
   head: () => ({
@@ -35,7 +35,7 @@ function Grupos() {
         <input className="input" placeholder="Nome do grupo (ex: Hiperdia de março)" value={f.nome} maxLength={100} onChange={(e) => setF({ ...f, nome: e.target.value })} />
         <div className="grid gap-3 sm:grid-cols-4">
           <select className="input" value={f.categoria} onChange={(e) => setF({ ...f, categoria: e.target.value as GroupKey })}>
-            {GROUPS.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+            {allCategories(s).map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
           </select>
           <input type="date" className="input" value={f.data} onChange={(e) => setF({ ...f, data: e.target.value })} />
           <input type="time" className="input" value={f.hora} onChange={(e) => setF({ ...f, hora: e.target.value })} />

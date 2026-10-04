@@ -2,9 +2,11 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { ArrowLeft, AlertTriangle, MessageCircle, Pencil, Trash2, Syringe, Stethoscope, Check, X } from "lucide-react";
 import { PatientForm } from "@/components/PatientForm";
+import { SimNao } from "@/components/SimNao";
 import {
   PROF_LABEL, STATUS_LABEL, VACINAS, VACINAS_GESTANTE, DESFECHO_LABEL, gestStats, ageLabel, ageMonths, fmtDate, groupLabel, isChild, sameMonth, todayISO, uid, update, useAcs, visibleGroups, waLink,
-  type DesfechoGestacao,
+  EXAMES_GESTANTE, formatCpf, gestDpp, gestIG, igLabel, isRN, periodicaStatus, puerperioStatus,
+  type DesfechoGestacao, type Patient,
   type Profissional, type StatusConsulta,
 } from "@/lib/acs";
 
@@ -35,7 +37,7 @@ function Ficha() {
   const realizadas = cs.filter((c) => c.status === "realizada").length;
   const semConsultaMes = child && !cs.some((c) => c.status === "realizada" && sameMonth(c.data));
   const listaVac = [
-    ...(child ? VACINAS.map((v) => ({ id: v.id, nome: v.nome, info: v.meses === 0 ? "Ao nascer" : `${v.meses} meses`, devida: v.meses <= ageMonths(p.nascimento) })) : []),
+    ...(child ? VACINAS.map((v) => ({ id: v.id, nome: v.nome, info: v.meses === 0 ? "Ao nascer" : `${v.meses} meses`, devida: v.meses <= ageMonths(p.nascimento), bloqueada: false })) : []),
     ...(gest ? VACINAS_GESTANTE.map((v) => ({ id: v.id, nome: v.nome, info: v.quando, devida: v.id === "g_dtpa" && (gest.semanas ?? 0) >= 20, bloqueada: v.id === "g_dtpa" && (gest.semanas ?? 0) < 20 })) : []),
   ];
 
@@ -59,7 +61,7 @@ function Ficha() {
             <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
             <p className="text-sm text-muted-foreground">{ageLabel(p.nascimento)} · nasc. {fmtDate(p.nascimento)} · CPF {p.cpf}</p>
             {p.sus && <p className="text-sm text-muted-foreground">SUS {p.sus}</p>}
-            <div className="mt-2 flex flex-wrap gap-1">{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
+            <div className="mt-2 flex flex-wrap gap-1">{isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
           </div>
           <button onClick={() => setEdit(true)} className="btn-outline px-3" aria-label="Editar"><Pencil className="h-4 w-4" /></button>
         </div>
@@ -212,6 +214,8 @@ function NovaConsulta({ patientId }: { patientId: string }) {
   const [profs, setProfs] = useState<Profissional[]>(["medico"]);
   const [status, setStatus] = useState<StatusConsulta>("realizada");
   const [obs, setObs] = useState("");
+  const [pa, setPa] = useState("");
+  const [peso, setPeso] = useState("");
   if (!open) return <button onClick={() => setOpen(true)} className="btn-secondary w-full">+ Registrar consulta</button>;
   return (
     <div className="card space-y-3">

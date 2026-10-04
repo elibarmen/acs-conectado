@@ -1,7 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Search, ChevronRight, AlertTriangle, UserPlus } from "lucide-react";
-import { GROUPS, ageLabel, ativos, computeAlerts, groupLabel, hasGroup, useAcs, visibleGroups, type GroupKey } from "@/lib/acs";
+import { allCategories, isRN, ageLabel, ativos, computeAlerts, groupLabel, hasGroup, useAcs, visibleGroups, type GroupKey } from "@/lib/acs";
 
 export const Route = createFileRoute("/pacientes/")({
   validateSearch: (s: Record<string, unknown>): { cat?: string | undefined } => ({ cat: typeof s["cat"] === "string" ? s["cat"] : undefined }),
@@ -32,6 +32,7 @@ function Pacientes() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">Pacientes</h1>
         <div className="flex shrink-0 gap-2">
+          <Link to="/categorias" className="btn-outline px-3">Categorias</Link>
           <Link to="/historico" className="btn-outline px-3">Histórico</Link>
           <Link to="/pacientes/novo" className="btn-primary"><UserPlus className="h-4 w-4" /> Novo</Link>
         </div>
@@ -41,7 +42,7 @@ function Pacientes() {
         <input className="input pl-9" placeholder="Buscar por nome ou CPF" value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1">
-        {[{ key: undefined, short: "Todos" }, ...GROUPS].map((g) => (
+        {[{ key: undefined, short: "Todos" }, ...allCategories(s)].map((g) => (
           <button key={g.key ?? "all"} onClick={() => nav({ search: { cat: g.key } })}
             className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-semibold ${cat === g.key ? "border-primary bg-primary text-primary-foreground" : "bg-card"}`}>
             {g.short}
@@ -59,7 +60,7 @@ function Pacientes() {
                 {alertIds.has(p.id) && <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />}
               </div>
               <div className="text-xs text-muted-foreground">{ageLabel(p.nascimento)} · CPF {p.cpf}</div>
-              <div className="mt-1 flex flex-wrap gap-1">{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
+              <div className="mt-1 flex flex-wrap gap-1">{isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}{visibleGroups(p).map((g) => <span key={g} className="chip">{groupLabel(g)}</span>)}</div>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
           </Link>

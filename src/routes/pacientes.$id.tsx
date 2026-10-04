@@ -87,7 +87,7 @@ function Ficha() {
       {gest && <GestanteCard p={p} />}
       <PuerperioCard p={p} />
       <PeriodicaCard p={p} />
-      {gest && !p.saida && <EncerrarGestacao id={p.id} semanas={gest.semanas} />}
+      {!p.saida && <EncerrarGestacao id={p.id} ativa={!!gest} semanas={gest?.semanas ?? null} />}
 
       {semConsultaMes && (
         <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-danger-soft p-3 text-sm font-semibold text-destructive">
@@ -274,7 +274,7 @@ function MudancaArea({ id }: { id: string }) {
   );
 }
 
-function EncerrarGestacao({ id, semanas }: { id: string; semanas: number | null }) {
+function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number | null; ativa: boolean }) {
   const s = useAcs();
   const mae = s.patients.find((x) => x.id === id);
   const [open, setOpen] = useState(false);
@@ -284,7 +284,7 @@ function EncerrarGestacao({ id, semanas }: { id: string; semanas: number | null 
   const [etapa, setEtapa] = useState<"desfecho" | "bebe">("desfecho");
   const [bebe, setBebe] = useState({ nome: "", cpf: "", sus: "", condicoes: "" });
   const [err, setErr] = useState<string | null>(null);
-  if (!open) return <button className="btn-outline w-full" onClick={() => setOpen(true)}>Finalizar gestação / Converter para puérpera</button>;
+  if (!open) return !ativa ? null : <button className="btn-outline w-full" onClick={() => setOpen(true)}>Finalizar gestação / Converter para puérpera</button>;
 
   const encerrar = (converter: boolean) =>
     update((st) => ({ ...st, patients: st.patients.map((x) => x.id !== id ? x : {

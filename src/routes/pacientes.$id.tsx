@@ -31,7 +31,7 @@ function Ficha() {
   const [tab, setTab] = useState<"consultas" | "vacinas" | "dados">("consultas");
   if (!p) return <div className="card">Paciente não encontrado. <Link to="/pacientes" className="font-semibold text-primary">Voltar</Link></div>;
 
-  const child = isChild(p);
+  const child = isChild024(p);
   const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
   const realizadas = cs.filter((c) => c.status === "realizada").length;
@@ -318,8 +318,9 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
           <button className="btn-primary flex-1" onClick={() => {
             if (bebe.nome.trim().length < 2) return setErr("Informe o nome do bebê.");
             if (!bebe.sexo) return setErr("Selecione o sexo do bebê.");
+            const sexo: "masculino" | "feminino" = bebe.sexo;
             update((st) => ({ ...st, patients: [...st.patients, {
-              id: uid(), nome: bebe.nome.trim(), nascimento: data, sexo: bebe.sexo, nomeMae: mae?.nome, cpf: bebe.cpf, sus: bebe.sus || undefined,
+              id: uid(), nome: bebe.nome.trim(), nascimento: data, sexo, nomeMae: mae?.nome, cpf: bebe.cpf, sus: bebe.sus || undefined,
               contato: mae?.contato, endereco: mae?.endereco, microarea: mae?.microarea, grupos: ["crianca"],
               condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae?.nome ?? ""}`, vacinas: {},
             }] }));

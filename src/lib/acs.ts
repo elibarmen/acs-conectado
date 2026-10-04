@@ -305,7 +305,7 @@ export function computeAlerts(s: State): Alerta[] {
   const today = todayISO();
   for (const p of ativos(s)) {
     const cs = s.consultas.filter((c) => c.patientId === p.id);
-    if (isChild(p)) {
+    if (isChild024(p)) {
       if (!cs.some((c) => c.status === "realizada" && sameMonth(c.data)))
         out.push({ id: "m" + p.id, nivel: "critico", titulo: `${p.nome.split(" ")[0]} sem consulta neste mês`, detalhe: `Criança de ${ageLabel(p.nascimento)} — meta: 1 consulta/mês`, patientId: p.id });
       const atrasadas = VACINAS.filter((v) => v.meses <= ageMonths(p.nascimento) && !p.vacinas[v.id]);

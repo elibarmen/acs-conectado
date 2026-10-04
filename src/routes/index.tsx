@@ -10,6 +10,8 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "Indicadores, alertas críticos e tarefas de campo da sua microárea." },
       { property: "og:title", content: "Painel — ACS Conectado" },
       { property: "og:description", content: "Indicadores, alertas críticos e tarefas de campo da sua microárea." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Dashboard,

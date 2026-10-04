@@ -10,6 +10,8 @@ export const Route = createFileRoute("/historico")({
       { name: "description", content: "Pacientes que se mudaram, crianças que saíram do acompanhamento de 0 a 24 meses e gestações encerradas." },
       { property: "og:title", content: "Histórico — ACS Conectado" },
       { property: "og:description", content: "Pacientes que se mudaram, crianças que saíram do acompanhamento de 0 a 24 meses e gestações encerradas." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Historico,

@@ -17,6 +17,8 @@ export const Route = createFileRoute("/pacientes/$id")({
       { name: "description", content: "Ficha com consultas, vacinas e condições especiais do paciente." },
       { property: "og:title", content: "Ficha do paciente — ACS Conectado" },
       { property: "og:description", content: "Ficha com consultas, vacinas e condições especiais do paciente." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Ficha,

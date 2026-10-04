@@ -10,6 +10,8 @@ export const Route = createFileRoute("/categorias")({
       { name: "description", content: "Adicione ou remova categorias de acompanhamento dos cidadãos." },
       { property: "og:title", content: "Categorias — ACS Conectado" },
       { property: "og:description", content: "Adicione ou remova categorias de acompanhamento dos cidadãos." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Categorias,

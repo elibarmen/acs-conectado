@@ -10,6 +10,8 @@ export const Route = createFileRoute("/grupos")({
       { name: "description", content: "Grupos operativos com datas, participantes e avisos rápidos por WhatsApp." },
       { property: "og:title", content: "Grupos operativos — ACS Conectado" },
       { property: "og:description", content: "Grupos operativos com datas, participantes e avisos rápidos por WhatsApp." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Grupos,

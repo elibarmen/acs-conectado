@@ -11,6 +11,8 @@ export const Route = createFileRoute("/pacientes/")({
       { name: "description", content: "Lista de pacientes da microárea com filtros por grupo prioritário." },
       { property: "og:title", content: "Pacientes — ACS Conectado" },
       { property: "og:description", content: "Lista de pacientes da microárea com filtros por grupo prioritário." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Pacientes,

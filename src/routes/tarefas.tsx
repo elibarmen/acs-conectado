@@ -10,6 +10,8 @@ export const Route = createFileRoute("/tarefas")({
       { name: "description", content: "Lista de tarefas e lembretes de campo vinculados a pacientes." },
       { property: "og:title", content: "Lembretes e tarefas — ACS Conectado" },
       { property: "og:description", content: "Lista de tarefas e lembretes de campo vinculados a pacientes." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Tarefas,

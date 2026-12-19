@@ -67,8 +67,36 @@ export type Consulta = { id: string; patientId: string; data: string; profission
 export type Tarefa = { id: string; titulo: string; patientId?: string | undefined; prazo?: string | undefined; hora?: string | undefined; done: boolean };
 export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
 export type PerfilAcs = { nome?: string | undefined; area?: string | undefined; microarea?: string | undefined };
+
+export type TipoVisita = "rotina" | "busca_ativa" | "acompanhamento" | "entrega" | "outro";
+export const TIPO_VISITA_LABEL: Record<TipoVisita, string> = {
+  rotina: "Visita de rotina",
+  busca_ativa: "Busca ativa",
+  acompanhamento: "Acompanhamento prioritário",
+  entrega: "Entrega de receita / exame",
+  outro: "Outro motivo",
+};
+export type DesfechoVisita = "realizada" | "ausente" | "recusada";
+export const DESFECHO_VISITA_LABEL: Record<DesfechoVisita, string> = {
+  realizada: "Realizada",
+  ausente: "Morador ausente",
+  recusada: "Recusada",
+};
+export type Visita = {
+  id: string;
+  patientId: string;
+  data: string;
+  tipo: TipoVisita;
+  desfecho: DesfechoVisita;
+  observacao?: string | undefined;
+};
+
 export type State = {
-  patients: Patient[]; consultas: Consulta[]; tarefas: Tarefa[]; grupos: Grupo[];
+  patients: Patient[];
+  consultas: Consulta[];
+  tarefas: Tarefa[];
+  grupos: Grupo[];
+  visitas?: Visita[] | undefined;
   categorias?: { key: GroupKey; label: string; short: string }[] | undefined;
   perfil?: PerfilAcs | undefined;
   tema?: string | undefined;
@@ -271,6 +299,171 @@ export const waLink = (phone: string | undefined, text: string) => {
 export const formatCpf = (v: string) =>
   onlyDigits(v).slice(0, 11).replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 
+/** Busca paciente por nome, endereço, CPF (com ou sem pontuação), Cartão SUS (CNS) ou telefone. */
+export function matchPatientQuery(p: Patient, query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return true;
+  if (p.nome.toLowerCase().includes(q)) return true;
+  if (p.endereco?.toLowerCase().includes(q)) return true;
+  if (p.cpf.toLowerCase().includes(q)) return true;
+  if (p.sus?.toLowerCase().includes(q)) return true;
+  const digits = onlyDigits(q);
+  if (digits.length >= 2) {
+    if (onlyDigits(p.cpf).includes(digits)) return true;
+    if (onlyDigits(p.sus).includes(digits)) return true;
+    if (onlyDigits(p.contato).includes(digits)) return true;
+  }
+  return false;
+}
+
+/** Histórico de visitas domiciliares de um paciente, da mais recente para a mais antiga. */
+export const visitasDoPaciente = (s: State, patientId: string): Visita[] =>
+  (s.visitas ?? [])
+    .filter((v) => v.patientId === patientId)
+    .sort((a, b) => b.data.localeCompare(a.data));
+
+/** Resumo mensal de visitas domiciliares para fechamento do mês (formato mes: "YYYY-MM"). */
+export function resumoVisitasMes(s: State, mes = todayISO().slice(0, 7)) {
+  const lista = (s.visitas ?? [])
+    .filter((v) => v.data.slice(0, 7) === mes)
+    .sort((a, b) => b.data.localeCompare(a.data));
+  const porTipo: Record<TipoVisita, number> = {
+    rotina: 0,
+    busca_ativa: 0,
+    acompanhamento: 0,
+    entrega: 0,
+    outro: 0,
+  };
+  let realizadas = 0;
+  let ausentes = 0;
+  let recusadas = 0;
+  const unicos = new Set<string>();
+  for (const v of lista) {
+    porTipo[v.tipo] = (porTipo[v.tipo] ?? 0) + 1;
+    if (v.desfecho === "realizada") realizadas++;
+    else if (v.desfecho === "ausente") ausentes++;
+    else if (v.desfecho === "recusada") recusadas++;
+    unicos.add(v.patientId);
+  }
+  return {
+    mes,
+    total: lista.length,
+    realizadas,
+    ausentes,
+    recusadas,
+    pacientesUnicos: unicos.size,
+    porTipo,
+    lista,
+  };
+}
+
+/** Baixa um arquivo CSV (compatível com Excel/Planilhas) das visitas do mês escolhido. */
+export function exportarVisitasCsv(s: State, mes = todayISO().slice(0, 7)) {
+  const { lista } = resumoVisitasMes(s, mes);
+  const esc = (v = "") => `"${String(v).replace(/"/g, '""')}"`;
+  const header = ["Data", "Paciente", "CPF", "Cartão SUS", "Microárea", "Tipo", "Desfecho", "Observação"];
+  const rows = lista.map((v) => {
+    const p = s.patients.find((x) => x.id === v.patientId);
+    return [
+      fmtDate(v.data),
+      p?.nome ?? "Paciente removido",
+      p?.cpf ?? "",
+      p?.sus ?? "",
+      p?.microarea ?? s.perfil?.microarea ?? "",
+      TIPO_VISITA_LABEL[v.tipo],
+      DESFECHO_VISITA_LABEL[v.desfecho],
+      v.observacao ?? "",
+    ]
+      .map(esc)
+      .join(";");
+  });
+  const csv = "\uFEFF" + [header.map(esc).join(";"), ...rows].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `visitas-acs-${mes}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+const SEED_PATIENT_IDS = new Set(["p1", "p2", "p3", "p4", "p5"]);
+const SEED_CONSULTA_IDS = new Set(["c1", "c2", "c3", "c4"]);
+const SEED_TAREFA_IDS = new Set(["t1", "t2", "t3"]);
+const SEED_GRUPO_IDS = new Set(["g1"]);
+
+export const temDadosExemplo = (s: State) =>
+  s.patients.some((p) => SEED_PATIENT_IDS.has(p.id));
+
+/** Remove apenas os 5 pacientes fictícios de exemplo e seus registros vinculados. */
+export function limparDadosExemplo() {
+  update((s) => ({
+    ...s,
+    patients: s.patients.filter((p) => !SEED_PATIENT_IDS.has(p.id)),
+    consultas: s.consultas.filter((c) => !SEED_CONSULTA_IDS.has(c.id) && !SEED_PATIENT_IDS.has(c.patientId)),
+    tarefas: s.tarefas.filter((t) => !SEED_TAREFA_IDS.has(t.id) && (!t.patientId || !SEED_PATIENT_IDS.has(t.patientId))),
+    grupos: s.grupos
+      .filter((g) => !SEED_GRUPO_IDS.has(g.id))
+      .map((g) => ({ ...g, participantes: g.participantes.filter((id) => !SEED_PATIENT_IDS.has(id)) })),
+    visitas: (s.visitas ?? []).filter((v) => !SEED_PATIENT_IDS.has(v.patientId)),
+  }));
+}
+
+/** Baixa backup completo do ACS Conectado em arquivo .json. */
+export function exportarBackupJson() {
+  load();
+  const payload = {
+    app: "acs-conectado",
+    versao: 1,
+    exportadoEm: new Date().toISOString(),
+    dados: state,
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `backup-acs-conectado-${todayISO()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** Valida e restaura um backup .json substituindo o estado salvo no navegador. */
+export function importarBackupJson(rawText: string): { ok: true; pacientes: number } | { ok: false; erro: string } {
+  try {
+    const parsed = JSON.parse(rawText);
+    const dados: unknown =
+      parsed && typeof parsed === "object" && "dados" in parsed
+        ? (parsed as { dados: unknown }).dados
+        : parsed;
+    if (!dados || typeof dados !== "object") {
+      return { ok: false, erro: "Arquivo JSON inválido." };
+    }
+    const d = dados as Partial<State>;
+    if (
+      !Array.isArray(d.patients) ||
+      !Array.isArray(d.consultas) ||
+      !Array.isArray(d.tarefas) ||
+      !Array.isArray(d.grupos)
+    ) {
+      return { ok: false, erro: "Este arquivo não corresponde a um backup do ACS Conectado." };
+    }
+    const novoEstado: State = {
+      patients: d.patients,
+      consultas: d.consultas,
+      tarefas: d.tarefas,
+      grupos: d.grupos,
+      visitas: Array.isArray(d.visitas) ? d.visitas : [],
+      categorias: Array.isArray(d.categorias) ? d.categorias : undefined,
+      perfil: d.perfil,
+      tema: d.tema,
+    };
+    update(() => novoEstado);
+    return { ok: true, pacientes: novoEstado.patients.length };
+  } catch {
+    return { ok: false, erro: "Não foi possível ler o arquivo. Selecione um backup .json válido." };
+  }
+}
+
 function seed(): State {
   const p = (x: Partial<Patient> & Pick<Patient, "id" | "nome" | "nascimento" | "cpf">): Patient => ({ grupos: [], vacinas: {}, ...x });
   return {
@@ -293,6 +486,7 @@ function seed(): State {
       { id: "t3", titulo: "Verificar caderneta de vacina do Davi", patientId: "p2", prazo: todayISO(), done: false },
     ],
     grupos: [{ id: "g1", nome: "Roda de gestantes", categoria: "gestante", data: shift(7), hora: "14:00", local: "UBS – sala 2", participantes: ["p1"] }],
+    visitas: [],
   };
 }
 
@@ -306,7 +500,10 @@ function load() {
   loaded = true;
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) state = JSON.parse(raw);
+    if (raw) {
+      const parsed = JSON.parse(raw) as State;
+      state = { ...parsed, visitas: Array.isArray(parsed.visitas) ? parsed.visitas : [] };
+    }
   } catch {}
 }
 export function update(fn: (s: State) => State) {

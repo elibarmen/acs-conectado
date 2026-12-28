@@ -25,7 +25,6 @@ export type Patient = {
   cpf: string;
   sexo?: "masculino" | "feminino" | undefined;
   nomeMae?: string | undefined;
-  /** Vínculos criados ao encerrar uma gestação e cadastrar o recém-nascido. */
   maeId?: string | undefined;
   filhoId?: string | undefined;
   sus?: string | undefined;
@@ -43,12 +42,10 @@ export type Patient = {
     situacao?: "termo" | "prematuro" | "pos_termo" | undefined;
     localParto?: string | undefined;
   } | undefined;
-  /** Data da última consulta informada manualmente (hipertensos, diabéticos, idosos). */
   ultimaConsulta?: string | undefined;
   cuidados?: { observacoes?: string | undefined; frequencia?: string | undefined } | undefined;
   condicoes?: string | undefined;
   vacinas: Record<string, string>;
-  /** Preenchido quando o paciente se mudou da microárea. */
   saida?: { data: string; motivo?: string | undefined } | undefined;
   gestacoesEncerradas?: GestacaoEncerrada[] | undefined;
 };
@@ -68,35 +65,11 @@ export type Tarefa = { id: string; titulo: string; patientId?: string | undefine
 export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
 export type PerfilAcs = { nome?: string | undefined; area?: string | undefined; microarea?: string | undefined };
 
-export type TipoVisita = "rotina" | "busca_ativa" | "acompanhamento" | "entrega" | "outro";
-export const TIPO_VISITA_LABEL: Record<TipoVisita, string> = {
-  rotina: "Visita de rotina",
-  busca_ativa: "Busca ativa",
-  acompanhamento: "Acompanhamento prioritário",
-  entrega: "Entrega de receita / exame",
-  outro: "Outro motivo",
-};
-export type DesfechoVisita = "realizada" | "ausente" | "recusada";
-export const DESFECHO_VISITA_LABEL: Record<DesfechoVisita, string> = {
-  realizada: "Realizada",
-  ausente: "Morador ausente",
-  recusada: "Recusada",
-};
-export type Visita = {
-  id: string;
-  patientId: string;
-  data: string;
-  tipo: TipoVisita;
-  desfecho: DesfechoVisita;
-  observacao?: string | undefined;
-};
-
 export type State = {
   patients: Patient[];
   consultas: Consulta[];
   tarefas: Tarefa[];
   grupos: Grupo[];
-  visitas?: Visita[] | undefined;
   categorias?: { key: GroupKey; label: string; short: string }[] | undefined;
   perfil?: PerfilAcs | undefined;
   tema?: string | undefined;
@@ -117,9 +90,8 @@ const addDays = (iso: string, n: number) => {
   return d.toISOString().slice(0, 10);
 };
 export const diffDays = (a: string, b: string) => Math.round((new Date(a + "T12:00:00").getTime() - new Date(b + "T12:00:00").getTime()) / 86400000);
-/** DPP pela Regra de Naegele (DUM + 280 dias). */
 export const dppFromDum = (dum: string) => addDays(dum, 280);
-/** Idade gestacional em semanas + dias: pela DUM, senão pela DPP, senão pelo valor digitado. */
+
 export function gestIG(p: Patient): { semanas: number; dias: number } | null {
   const g = p.gestante;
   let total: number | null = null;
@@ -133,6 +105,13 @@ export function gestIG(p: Patient): { semanas: number; dias: number } | null {
 export const igLabel = (ig: { semanas: number; dias: number } | null) => (ig ? `${ig.semanas} sem e ${ig.dias} ${ig.dias === 1 ? "dia" : "dias"}` : "—");
 export const gestDpp = (p: Patient) => (p.gestante?.dum ? dppFromDum(p.gestante.dum) : p.gestante?.dpp);
 
+/** Retorna true quando a gestante atingiu ou passou das 40 semanas de gestação. */
+export function isGestante40Mais(p: Patient): boolean {
+  if (!p.grupos.includes("gestante")) return false;
+  const ig = gestIG(p);
+  return ig != null && ig.semanas >= 40;
+}
+
 export const VACINAS_GESTANTE: { id: string; nome: string; quando: string }[] = [
   { id: "g_dtpa", nome: "dTpa (tríplice bacteriana acelular)", quando: "A partir da 20ª semana, em toda gestação" },
   { id: "g_dt", nome: "dT (dupla adulto)", quando: "Conforme histórico vacinal" },
@@ -143,7 +122,6 @@ export const VACINAS_GESTANTE: { id: string; nome: string; quando: string }[] = 
   { id: "g_covid", nome: "COVID-19", quando: "Qualquer idade gestacional" },
 ];
 
-/** Semanas de gestação hoje: pela DPP (40 sem.) ou, sem DPP, pelo valor cadastrado. */
 export function gestWeeks(p: Patient): number | null {
   return gestIG(p)?.semanas ?? null;
 }
@@ -166,7 +144,6 @@ export function gestStats(s: State, p: Patient) {
   };
 }
 
-/** Separa atendimentos realizados que contam para metas clínicas dos odontológicos. */
 export function consultaStats(s: State, p: Patient) {
   const realizadas = s.consultas.filter((c) => c.patientId === p.id && c.status === "realizada");
   const clinicas = realizadas.filter((c) => c.profissional === "medico" || c.profissional === "enfermeiro");
@@ -237,7 +214,6 @@ export const ageLabel = (iso: string) => {
   return m <= 24 ? `${m} ${m === 1 ? "mês" : "meses"}` : `${Math.floor(m / 12)} anos`;
 };
 export const fmtDate = (iso?: string) => (iso ? iso.split("-").reverse().join("/") : "—");
-/** Criança: do nascimento até o dia anterior ao 12º aniversário. */
 export const isChild = (p: Patient) => ageYears(p.nascimento) < 12;
 export const isChild024 = (p: Patient) => ageMonths(p.nascimento) <= 24;
 export const isElderly = (p: Patient) => ageYears(p.nascimento) >= 60;
@@ -255,7 +231,6 @@ export const normalizedGroups = (p: Pick<Patient, "nascimento" | "sexo" | "grupo
 };
 export const hasGroup = (p: Patient, g: GroupKey) => normalizedGroups(p).includes(g);
 export const visibleGroups = (p: Patient) => allCategories(state).map((g) => g.key).filter((g) => hasGroup(p, g));
-/** Pacientes ativos na microárea (não mudaram). */
 export const ativos = (s: State) => s.patients.filter((p) => !p.saida);
 export const criancasEgressas = (s: State) =>
   s.patients.filter((p) => !isChild024(p) && p.grupos.includes("crianca"));
@@ -266,10 +241,8 @@ export const dataQueCompletou24m = (p: Patient) => {
   return d.toISOString().slice(0, 10);
 };
 export const ageDays = (iso: string) => diffDays(todayISO(), iso);
-/** Recém-nascido: de 0 a 28 dias completos. */
 export const isRN = (p: Patient) => ageDays(p.nascimento) >= 0 && ageDays(p.nascimento) <= 28;
 
-/** Prazo da 1ª consulta puerperal / do RN: 30 dias após o parto. */
 export function puerperioStatus(p: Patient) {
   if (!p.puerperio) return null;
   const limite = addDays(p.puerperio.parto, 30);
@@ -278,7 +251,6 @@ export function puerperioStatus(p: Patient) {
   return { limite, restam, status };
 }
 
-/** Contagem regressiva da consulta periódica: hipertensos/diabéticos 180 dias, idosos 365 dias. */
 export function periodicaStatus(s: State, p: Patient) {
   const prazo = hasGroup(p, "hipertenso") || hasGroup(p, "diabetico") ? 180 : hasGroup(p, "idoso") ? 365 : null;
   if (!prazo) return null;
@@ -299,6 +271,33 @@ export const waLink = (phone: string | undefined, text: string) => {
 export const formatCpf = (v: string) =>
   onlyDigits(v).slice(0, 11).replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d)/, "$1.$2").replace(/(\d{3})(\d{1,2})$/, "$1-$2");
 
+/** Formata Pressão Arterial aceitando apenas números (ex: 12080 -> 120/80, 9060 -> 90/60, 140100 -> 140/100). */
+export function formatPa(v: string): string {
+  const d = onlyDigits(v).slice(0, 6);
+  if (d.length <= 2) return d;
+  if (d.length === 3) return d[0] === "1" || d[0] === "2" ? d : `${d.slice(0, 2)}/${d.slice(2)}`;
+  if (d.length === 4) return d[0] === "1" || d[0] === "2" ? `${d.slice(0, 3)}/${d.slice(3)}` : `${d.slice(0, 2)}/${d.slice(2)}`;
+  return `${d.slice(0, 3)}/${d.slice(3)}`;
+}
+
+/** Exibe PA sempre com unidade mmHg. */
+export function formatPaDisplay(pa?: string): string | undefined {
+  if (!pa?.trim()) return undefined;
+  const clean = formatPa(pa);
+  return clean ? `${clean} mmHg` : undefined;
+}
+
+/** Converte PA ("120/80") em valores numéricos para gráficos. */
+export function parsePa(pa?: string): { sis: number; dia: number } | null {
+  if (!pa) return null;
+  const m = formatPa(pa).match(/^(\d{2,3})\/(\d{2,3})$/);
+  if (!m) return null;
+  const sis = Number(m[1]);
+  const dia = Number(m[2]);
+  if (!sis || !dia) return null;
+  return { sis, dia };
+}
+
 /** Busca paciente por nome, endereço, CPF (com ou sem pontuação), Cartão SUS (CNS) ou telefone. */
 export function matchPatientQuery(p: Patient, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -316,75 +315,85 @@ export function matchPatientQuery(p: Patient, query: string): boolean {
   return false;
 }
 
-/** Histórico de visitas domiciliares de um paciente, da mais recente para a mais antiga. */
-export const visitasDoPaciente = (s: State, patientId: string): Visita[] =>
-  (s.visitas ?? [])
-    .filter((v) => v.patientId === patientId)
-    .sort((a, b) => b.data.localeCompare(a.data));
+/** Gera texto resumido formatado para envio via WhatsApp. */
+export function gerarResumoWhatsApp(s: State, p: Patient): string {
+  const linhas: string[] = [];
+  linhas.push(`*RESUMO DO PACIENTE — ACS CONECTADO*`);
+  linhas.push(`*Nome:* ${p.nome}`);
+  linhas.push(`*Idade:* ${ageLabel(p.nascimento)} (nasc. ${fmtDate(p.nascimento)})`);
+  if (p.cpf) linhas.push(`*CPF:* ${p.cpf}`);
+  if (p.sus) linhas.push(`*Cartão SUS:* ${p.sus}`);
+  if (p.endereco) linhas.push(`*Endereço:* ${p.endereco}${p.microarea ? ` · Microárea ${p.microarea}` : ""}`);
+  const grps = visibleGroups(p).map(groupLabel);
+  if (grps.length) linhas.push(`*Grupos:* ${grps.join(", ")}`);
+  if (p.condicoes) linhas.push(`*Condições / Alergias:* ${p.condicoes}`);
 
-/** Resumo mensal de visitas domiciliares para fechamento do mês (formato mes: "YYYY-MM"). */
-export function resumoVisitasMes(s: State, mes = todayISO().slice(0, 7)) {
-  const lista = (s.visitas ?? [])
-    .filter((v) => v.data.slice(0, 7) === mes)
-    .sort((a, b) => b.data.localeCompare(a.data));
-  const porTipo: Record<TipoVisita, number> = {
-    rotina: 0,
-    busca_ativa: 0,
-    acompanhamento: 0,
-    entrega: 0,
-    outro: 0,
-  };
-  let realizadas = 0;
-  let ausentes = 0;
-  let recusadas = 0;
-  const unicos = new Set<string>();
-  for (const v of lista) {
-    porTipo[v.tipo] = (porTipo[v.tipo] ?? 0) + 1;
-    if (v.desfecho === "realizada") realizadas++;
-    else if (v.desfecho === "ausente") ausentes++;
-    else if (v.desfecho === "recusada") recusadas++;
-    unicos.add(v.patientId);
+  if (p.grupos.includes("gestante")) {
+    const ig = gestIG(p);
+    const gs = gestStats(s, p);
+    const dpp = gestDpp(p);
+    linhas.push("");
+    linhas.push(`*PRÉ-NATAL*${isGestante40Mais(p) ? " (⚠️ 40+ SEMANAS)" : ""}`);
+    linhas.push(`• Idade gestacional: ${igLabel(ig)}`);
+    if (p.gestante?.dum) linhas.push(`• DUM: ${fmtDate(p.gestante.dum)}`);
+    if (dpp) linhas.push(`• DPP: ${fmtDate(dpp)}`);
+    linhas.push(`• Consultas pré-natal: ${gs.total}/7 (mês atual: ${gs.mes}/${gs.metaMes})`);
+    linhas.push(`• Odontológica: ${gs.dentistaTotal}/1`);
+    linhas.push(`• dTpa: ${p.vacinas["g_dtpa"] ? `Aplicada (${fmtDate(p.vacinas["g_dtpa"])})` : "Não aplicada"}`);
+    const ex = p.gestante?.exames ?? {};
+    const feitos = EXAMES_GESTANTE.filter((e) => ex[e.id]).map((e) => e.nome);
+    const pendentes = EXAMES_GESTANTE.filter((e) => !ex[e.id]).map((e) => e.nome);
+    if (feitos.length) linhas.push(`• Exames realizados: ${feitos.join(", ")}`);
+    if (pendentes.length) linhas.push(`• Exames pendentes: ${pendentes.join(", ")}`);
   }
-  return {
-    mes,
-    total: lista.length,
-    realizadas,
-    ausentes,
-    recusadas,
-    pacientesUnicos: unicos.size,
-    porTipo,
-    lista,
-  };
-}
 
-/** Baixa um arquivo CSV (compatível com Excel/Planilhas) das visitas do mês escolhido. */
-export function exportarVisitasCsv(s: State, mes = todayISO().slice(0, 7)) {
-  const { lista } = resumoVisitasMes(s, mes);
-  const esc = (v = "") => `"${String(v).replace(/"/g, '""')}"`;
-  const header = ["Data", "Paciente", "CPF", "Cartão SUS", "Microárea", "Tipo", "Desfecho", "Observação"];
-  const rows = lista.map((v) => {
-    const p = s.patients.find((x) => x.id === v.patientId);
-    return [
-      fmtDate(v.data),
-      p?.nome ?? "Paciente removido",
-      p?.cpf ?? "",
-      p?.sus ?? "",
-      p?.microarea ?? s.perfil?.microarea ?? "",
-      TIPO_VISITA_LABEL[v.tipo],
-      DESFECHO_VISITA_LABEL[v.desfecho],
-      v.observacao ?? "",
-    ]
-      .map(esc)
-      .join(";");
-  });
-  const csv = "\uFEFF" + [header.map(esc).join(";"), ...rows].join("\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `visitas-acs-${mes}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const pu = puerperioStatus(p);
+  if (pu && p.puerperio) {
+    linhas.push("");
+    linhas.push(`*PUERPÉRIO*`);
+    linhas.push(`• Data do parto: ${fmtDate(p.puerperio.parto)} · Prazo 1ª consulta: ${fmtDate(pu.limite)}`);
+    linhas.push(`• Situação: ${pu.status === "concluida" ? "Concluída" : pu.status === "atraso" ? `Em atraso (${-pu.restam} dias)` : `Pendente (faltam ${pu.restam} dias)`}`);
+  }
+
+  if (isChild024(p)) {
+    const ac = consultaStats(s, p);
+    const tomadas = VACINAS.filter((v) => p.vacinas[v.id]).length;
+    const atrasadas = VACINAS.filter((v) => v.meses <= ageMonths(p.nascimento) && !p.vacinas[v.id]);
+    linhas.push("");
+    linhas.push(`*PUERICULTURA E VACINAS (0–24m)*`);
+    linhas.push(`• Consultas médico/enfermeiro: ${ac.clinicasTotal}/9 (odonto: ${ac.odontologicasTotal})`);
+    linhas.push(`• Vacinas registradas: ${tomadas}/${VACINAS.length}`);
+    if (atrasadas.length) linhas.push(`• Vacinas pendentes: ${atrasadas.map((v) => v.nome).join(", ")}`);
+  }
+
+  const per = periodicaStatus(s, p);
+  if (per) {
+    linhas.push("");
+    linhas.push(`*CONSULTA PERIÓDICA (${per.prazo === 180 ? "6 meses" : "1 ano"})*`);
+    linhas.push(`• Última consulta: ${fmtDate(per.ultima)}`);
+    linhas.push(`• Situação: ${!per.ultima ? "Sem registro" : per.restam < 0 ? `Atrasada há ${-per.restam} dias` : `Faltam ${per.restam} dias`}`);
+  }
+
+  const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data)).slice(0, 5);
+  if (cs.length) {
+    linhas.push("");
+    linhas.push(`*ÚLTIMAS CONSULTAS*`);
+    for (const c of cs) {
+      const sinais = [formatPaDisplay(c.pa) && `PA ${formatPaDisplay(c.pa)}`, c.peso && `Peso ${c.peso} kg`, c.altura && `Alt ${c.altura} cm`].filter(Boolean).join(" | ");
+      linhas.push(`• ${fmtDate(c.data)} — ${PROF_LABEL[c.profissional]} (${STATUS_LABEL[c.status]})${sinais ? ` · ${sinais}` : ""}${c.observacao ? ` — ${c.observacao}` : ""}`);
+    }
+  }
+
+  const lembretes = s.tarefas.filter((t) => t.patientId === p.id && !t.done);
+  if (lembretes.length) {
+    linhas.push("");
+    linhas.push(`*LEMBRETES PENDENTES*`);
+    for (const t of lembretes) {
+      linhas.push(`• ${t.titulo}${t.prazo ? ` (${fmtDate(t.prazo)}${t.hora ? ` às ${t.hora}` : ""})` : ""}`);
+    }
+  }
+
+  return linhas.join("\n");
 }
 
 const SEED_PATIENT_IDS = new Set(["p1", "p2", "p3", "p4", "p5"]);
@@ -395,7 +404,6 @@ const SEED_GRUPO_IDS = new Set(["g1"]);
 export const temDadosExemplo = (s: State) =>
   s.patients.some((p) => SEED_PATIENT_IDS.has(p.id));
 
-/** Remove apenas os 5 pacientes fictícios de exemplo e seus registros vinculados. */
 export function limparDadosExemplo() {
   update((s) => ({
     ...s,
@@ -405,11 +413,9 @@ export function limparDadosExemplo() {
     grupos: s.grupos
       .filter((g) => !SEED_GRUPO_IDS.has(g.id))
       .map((g) => ({ ...g, participantes: g.participantes.filter((id) => !SEED_PATIENT_IDS.has(id)) })),
-    visitas: (s.visitas ?? []).filter((v) => !SEED_PATIENT_IDS.has(v.patientId)),
   }));
 }
 
-/** Baixa backup completo do ACS Conectado em arquivo .json. */
 export function exportarBackupJson() {
   load();
   const payload = {
@@ -427,7 +433,6 @@ export function exportarBackupJson() {
   URL.revokeObjectURL(url);
 }
 
-/** Valida e restaura um backup .json substituindo o estado salvo no navegador. */
 export function importarBackupJson(rawText: string): { ok: true; pacientes: number } | { ok: false; erro: string } {
   try {
     const parsed = JSON.parse(rawText);
@@ -452,7 +457,6 @@ export function importarBackupJson(rawText: string): { ok: true; pacientes: numb
       consultas: d.consultas,
       tarefas: d.tarefas,
       grupos: d.grupos,
-      visitas: Array.isArray(d.visitas) ? d.visitas : [],
       categorias: Array.isArray(d.categorias) ? d.categorias : undefined,
       perfil: d.perfil,
       tema: d.tema,
@@ -486,7 +490,6 @@ function seed(): State {
       { id: "t3", titulo: "Verificar caderneta de vacina do Davi", patientId: "p2", prazo: todayISO(), done: false },
     ],
     grupos: [{ id: "g1", nome: "Roda de gestantes", categoria: "gestante", data: shift(7), hora: "14:00", local: "UBS – sala 2", participantes: ["p1"] }],
-    visitas: [],
   };
 }
 
@@ -500,10 +503,7 @@ function load() {
   loaded = true;
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as State;
-      state = { ...parsed, visitas: Array.isArray(parsed.visitas) ? parsed.visitas : [] };
-    }
+    if (raw) state = JSON.parse(raw) as State;
   } catch {}
 }
 export function update(fn: (s: State) => State) {
@@ -537,6 +537,15 @@ export function computeAlerts(s: State): Alerta[] {
     if (p.grupos.includes("gestante")) {
       const g = gestStats(s, p);
       const n = p.nome.split(" ")[0];
+      if (g.semanas != null && g.semanas >= 40) {
+        out.push({
+          id: "g40" + p.id,
+          nivel: "critico",
+          titulo: `Gestação com ${g.semanas} semanas (40+ sem.) — ${n}`,
+          detalhe: "Atingiu/passou das 40 semanas! Verificar se o parto ocorreu ou encaminhar avaliação.",
+          patientId: p.id,
+        });
+      }
       if (g.mes < g.metaMes)
         out.push({ id: "g" + p.id, nivel: "critico", titulo: `Pré-natal: ${g.mes}/${g.metaMes} consulta(s) no mês — ${n}`, detalhe: g.semanas != null && g.semanas >= 30 ? `${g.semanas} semanas — a partir de 30 sem.: 2 consultas/mês` : "Meta: ir ao posto todo mês", patientId: p.id });
       if (!g.dentista)

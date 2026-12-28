@@ -9,29 +9,23 @@ import {
   Download,
   Upload,
   Trash2,
-  Home,
-  FileSpreadsheet,
   Database,
 } from "lucide-react";
 import { AcsHeader } from "@/components/AcsHeader";
 import {
-  TIPO_VISITA_LABEL,
   allCategories,
   ativos,
   computeAlerts,
   exportarBackupJson,
-  exportarVisitasCsv,
   fmtDate,
   hasGroup,
   importarBackupJson,
   isChild024,
   limparDadosExemplo,
-  resumoVisitasMes,
   temDadosExemplo,
   todayISO,
   update,
   useAcs,
-  type TipoVisita,
 } from "@/lib/acs";
 
 export const Route = createFileRoute("/")({
@@ -53,12 +47,8 @@ function Dashboard() {
   const alerts = computeAlerts(s);
   const pend = s.tarefas.filter((t) => !t.done).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9"));
   const today = todayISO();
-  const [mes, setMes] = useState(() => today.slice(0, 7));
   const [feedback, setFeedback] = useState<{ ok: boolean; texto: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const resumoAtual = resumoVisitasMes(s);
-  const resumoMes = resumoVisitasMes(s, mes);
   const possuiExemplo = temDadosExemplo(s);
 
   async function onImportarBackup(e: React.ChangeEvent<HTMLInputElement>) {
@@ -91,9 +81,7 @@ function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <AcsHeader
-        resumo={`${ativos(s).length} pacientes · ${alerts.length} alertas · ${pend.length} tarefas · ${resumoAtual.realizadas} visitas no mês`}
-      />
+      <AcsHeader resumo={`${ativos(s).length} pacientes · ${alerts.length} alertas · ${pend.length} tarefas pendentes`} />
 
       <section>
         <h2 className="mb-3 text-lg font-bold">Pacientes por categoria</h2>
@@ -192,70 +180,6 @@ function Dashboard() {
           </p>
         </section>
       </div>
-
-      <section className="card space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Home className="h-5 w-5 text-primary" />
-            <h2 className="text-lg font-bold">Visitas domiciliares (fechamento mensal)</h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="month"
-              className="input w-auto py-1.5 text-sm"
-              value={mes}
-              onChange={(e) => e.target.value && setMes(e.target.value)}
-              aria-label="Mês do fechamento"
-            />
-            <button
-              type="button"
-              className="btn-outline px-3 text-sm"
-              disabled={resumoMes.total === 0}
-              onClick={() => exportarVisitasCsv(s, mes)}
-            >
-              <FileSpreadsheet className="h-4 w-4" /> Exportar CSV
-            </button>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl bg-muted/60 p-3">
-            <div className="font-display text-2xl font-bold text-primary">{resumoMes.total}</div>
-            <div className="text-xs font-semibold text-muted-foreground">Total registradas</div>
-          </div>
-          <div className="rounded-xl bg-success-soft p-3">
-            <div className="font-display text-2xl font-bold text-success">{resumoMes.realizadas}</div>
-            <div className="text-xs font-semibold text-muted-foreground">Realizadas</div>
-          </div>
-          <div className="rounded-xl bg-warning-soft p-3">
-            <div className="font-display text-2xl font-bold text-warning">
-              {resumoMes.ausentes + resumoMes.recusadas}
-            </div>
-            <div className="text-xs font-semibold text-muted-foreground">Ausentes / recusadas</div>
-          </div>
-          <div className="rounded-xl bg-info-soft p-3">
-            <div className="font-display text-2xl font-bold text-info">{resumoMes.pacientesUnicos}</div>
-            <div className="text-xs font-semibold text-muted-foreground">Pacientes visitados</div>
-          </div>
-        </div>
-
-        {resumoMes.total > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {(Object.keys(TIPO_VISITA_LABEL) as TipoVisita[])
-              .filter((k) => resumoMes.porTipo[k] > 0)
-              .map((k) => (
-                <span key={k} className="chip">
-                  {TIPO_VISITA_LABEL[k]}: {resumoMes.porTipo[k]}
-                </span>
-              ))}
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">
-            Nenhuma visita registrada neste mês. Abra a ficha de um paciente e use a aba <strong>Visitas</strong> para
-            lançar as visitas de campo.
-          </p>
-        )}
-      </section>
 
       <section className="card space-y-3">
         <div className="flex items-center gap-2">

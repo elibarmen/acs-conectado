@@ -4,10 +4,12 @@ import { Search, ChevronRight, AlertTriangle, UserPlus } from "lucide-react";
 import {
   allCategories,
   isChild024,
+  isGestante40Mais,
   isRN,
   ageLabel,
   ativos,
   computeAlerts,
+  gestWeeks,
   groupLabel,
   hasGroup,
   matchPatientQuery,
@@ -84,38 +86,47 @@ function Pacientes() {
       </div>
       <div className="space-y-2">
         {list.length === 0 && <div className="card text-sm text-muted-foreground">Nenhum paciente encontrado.</div>}
-        {list.map((p) => (
-          <Link
-            key={p.id}
-            to="/pacientes/$id"
-            params={{ id: p.id }}
-            className="card flex items-center gap-3 hover:border-primary"
-          >
-            <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-info-soft font-bold text-info">
-              {p.nome[0]}
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate font-semibold">{p.nome}</span>
-                {alertIds.has(p.id) && <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />}
+        {list.map((p) => {
+          const pos40 = isGestante40Mais(p);
+          const sem = pos40 ? gestWeeks(p) : null;
+          return (
+            <Link
+              key={p.id}
+              to="/pacientes/$id"
+              params={{ id: p.id }}
+              className={`card flex items-center gap-3 hover:border-primary ${pos40 ? "border-destructive/60 bg-danger-soft/40" : ""}`}
+            >
+              <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-info-soft font-bold text-info">
+                {p.nome[0]}
               </div>
-              <div className="text-xs text-muted-foreground">
-                {ageLabel(p.nascimento)} · CPF {p.cpf}
-                {p.sus ? ` · SUS ${p.sus}` : ""}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <span className="truncate font-semibold">{p.nome}</span>
+                  {alertIds.has(p.id) && <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />}
+                </div>
+                <div className="text-xs text-muted-foreground">
+                  {ageLabel(p.nascimento)} · CPF {p.cpf}
+                  {p.sus ? ` · SUS ${p.sus}` : ""}
+                </div>
+                <div className="mt-1 flex flex-wrap gap-1">
+                  {pos40 && (
+                    <span className="chip bg-destructive font-bold text-destructive-foreground">
+                      ⚠️ {sem} sem. · Verificar parto
+                    </span>
+                  )}
+                  {isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}
+                  {isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}
+                  {visibleGroups(p).map((g) => (
+                    <span key={g} className="chip">
+                      {groupLabel(g)}
+                    </span>
+                  ))}
+                </div>
               </div>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}
-                {isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}
-                {visibleGroups(p).map((g) => (
-                  <span key={g} className="chip">
-                    {groupLabel(g)}
-                  </span>
-                ))}
-              </div>
-            </div>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-          </Link>
-        ))}
+              <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+            </Link>
+          );
+        })}
       </div>
     </div>
   );

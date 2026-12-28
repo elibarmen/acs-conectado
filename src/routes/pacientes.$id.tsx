@@ -4,24 +4,32 @@ import {
   ArrowLeft,
   AlertTriangle,
   Baby,
+  Bell,
+  BellRing,
+  Calendar,
+  Check,
+  CheckCircle2,
   ChevronRight,
+  Circle,
+  Copy,
+  FileText,
   HeartHandshake,
-  Home,
   MessageCircle,
   Pencil,
-  Trash2,
-  Syringe,
+  Plus,
+  RotateCcw,
+  SlidersHorizontal,
   Stethoscope,
-  Check,
+  Syringe,
+  Trash2,
   X,
 } from "lucide-react";
+import { PatientCharts } from "@/components/PatientCharts";
 import { PatientForm } from "@/components/PatientForm";
 import { SimNao } from "@/components/SimNao";
 import {
   PROF_LABEL,
   STATUS_LABEL,
-  TIPO_VISITA_LABEL,
-  DESFECHO_VISITA_LABEL,
   VACINAS,
   VACINAS_GESTANTE,
   DESFECHO_LABEL,
@@ -30,40 +38,42 @@ import {
   ageLabel,
   ageMonths,
   fmtDate,
+  formatCpf,
+  formatPa,
+  formatPaDisplay,
+  gerarResumoWhatsApp,
+  gestDpp,
+  gestIG,
   groupLabel,
-  sameMonth,
+  igLabel,
+  isChild024,
+  isElderly,
+  isGestante40Mais,
+  isRN,
+  periodicaStatus,
+  puerperioStatus,
   todayISO,
   uid,
   update,
   useAcs,
-  visitasDoPaciente,
   visibleGroups,
   waLink,
   EXAMES_GESTANTE,
-  formatCpf,
-  gestDpp,
-  gestIG,
-  igLabel,
-  isChild024,
-  isElderly,
-  isRN,
-  periodicaStatus,
-  puerperioStatus,
+  type Consulta,
   type DesfechoGestacao,
-  type DesfechoVisita,
   type Patient,
   type Profissional,
   type StatusConsulta,
-  type TipoVisita,
+  type Tarefa,
 } from "@/lib/acs";
 
 export const Route = createFileRoute("/pacientes/$id")({
   head: () => ({
     meta: [
       { title: "Ficha do paciente — ACS Conectado" },
-      { name: "description", content: "Ficha com consultas, visitas, vacinas e condições especiais do paciente." },
+      { name: "description", content: "Histórico resumido, gráficos, lembretes, consultas e vacinas do paciente." },
       { property: "og:title", content: "Ficha do paciente — ACS Conectado" },
-      { property: "og:description", content: "Ficha com consultas, visitas, vacinas e condições especiais do paciente." },
+      { property: "og:description", content: "Histórico resumido, gráficos, lembretes, consultas e vacinas do paciente." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -71,15 +81,18 @@ export const Route = createFileRoute("/pacientes/$id")({
   component: Ficha,
 });
 
-type FichaTab = "consultas" | "visitas" | "vacinas" | "dados";
+type EditTab = "consultas" | "vacinas" | "lembretes" | "dados";
 
 function Ficha() {
   const { id } = Route.useParams();
   const s = useAcs();
   const nav = useNavigate();
   const p = s.patients.find((x) => x.id === id);
-  const [edit, setEdit] = useState(false);
-  const [tab, setTab] = useState<FichaTab>("consultas");
+  const [modo, setModo] = useState<"historico" | "registrar">("historico");
+  const [editCadastro, setEditCadastro] = useState(false);
+  const [tab, setTab] = useState<EditTab>("consultas");
+  const [copiado, setCopiado] = useState(false);
+
   if (!p)
     return (
       <div className="card">
@@ -92,9 +105,8 @@ function Ficha() {
 
   const child = isChild024(p);
   const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
+  const pos40 = isGestante40Mais(p);
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
-  const visitas = visitasDoPaciente(s, p.id);
-  const visitasMes = visitas.filter((v) => sameMonth(v.data) && v.desfecho === "realizada").length;
   const acompanhamento = consultaStats(s, p);
   const semConsultaMes = child && acompanhamento.clinicasMes === 0;
   const mae = p.maeId ? s.patients.find((x) => x.id === p.maeId) : undefined;
@@ -119,22 +131,34 @@ function Ficha() {
         }))
       : []),
   ];
-  const tabs: FichaTab[] = listaVac.length
-    ? ["consultas", "visitas", "vacinas", "dados"]
-    : ["consultas", "visitas", "dados"];
+  const editTabs: EditTab[] = listaVac.length
+    ? ["consultas", "vacinas", "lembretes", "dados"]
+    : ["consultas", "lembretes", "dados"];
 
-  if (edit)
+  async function copiarResumo() {
+    if (!p) return;
+    const texto = gerarResumoWhatsApp(s, p);
+    try {
+      await navigator.clipboard.writeText(texto);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2500);
+    } catch {
+      window.prompt("Copie o resumo formatado abaixo:", texto);
+    }
+  }
+
+  if (editCadastro)
     return (
       <div className="space-y-4">
-        <button onClick={() => setEdit(false)} className="btn-outline">
-          <ArrowLeft className="h-4 w-4" /> Cancelar
+        <button onClick={() => setEditCadastro(false)} className="btn-outline">
+          <ArrowLeft className="h-4 w-4" /> Cancelar edição
         </button>
         <PatientForm
           initial={p}
           submitLabel="Salvar alterações"
           onSubmit={(d) => {
             update((st) => ({ ...st, patients: st.patients.map((x) => (x.id === p.id ? { ...x, ...d } : x)) }));
-            setEdit(false);
+            setEditCadastro(false);
           }}
         />
       </div>
@@ -145,38 +169,86 @@ function Ficha() {
       <Link to="/pacientes" className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground">
         <ArrowLeft className="h-4 w-4" /> Pacientes
       </Link>
-      <header className="card">
-        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
-          <div className="min-w-0">
-            <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
-            <p className="text-sm text-muted-foreground">
-              {ageLabel(p.nascimento)} · nasc. {fmtDate(p.nascimento)} · CPF {p.cpf}
-            </p>
-            {p.sus && <p className="text-sm text-muted-foreground">SUS {p.sus}</p>}
-            <div className="mt-2 flex flex-wrap gap-1">
-              {isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}
-              {isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}
-              {visibleGroups(p).map((g) => (
-                <span key={g} className="chip">
-                  {groupLabel(g)}
-                </span>
-              ))}
+
+      {pos40 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-destructive bg-danger-soft p-4">
+          <AlertTriangle className="h-6 w-6 shrink-0 text-destructive" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-destructive">
+              ATENÇÃO: Gestação com {igLabel(gestIG(p))} (40+ semanas)
             </div>
+            <p className="text-xs text-foreground">
+              A paciente atingiu ou ultrapassou 40 semanas. Verifique se o parto já aconteceu para converter para
+              puérpera ou encaminhe avaliação imediata.
+            </p>
           </div>
-          <button onClick={() => setEdit(true)} className="btn-outline px-3" aria-label="Editar">
-            <Pencil className="h-4 w-4" />
+          {modo === "historico" && (
+            <button
+              type="button"
+              className="btn bg-destructive px-3 text-xs font-bold text-destructive-foreground"
+              onClick={() => {
+                setModo("registrar");
+                setTab("dados");
+              }}
+            >
+              Finalizar / Atualizar
+            </button>
+          )}
+        </div>
+      )}
+
+      <header className="card space-y-3">
+        <div className="min-w-0">
+          <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
+          <p className="text-sm text-muted-foreground">
+            {ageLabel(p.nascimento)} · nasc. {fmtDate(p.nascimento)} · CPF {p.cpf}
+          </p>
+          {p.sus && <p className="text-sm text-muted-foreground">Cartão SUS {p.sus}</p>}
+          <div className="mt-2 flex flex-wrap gap-1">
+            {pos40 && (
+              <span className="chip bg-destructive font-bold text-destructive-foreground">40+ semanas</span>
+            )}
+            {isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}
+            {isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}
+            {visibleGroups(p).map((g) => (
+              <span key={g} className="chip">
+                {groupLabel(g)}
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2 border-t pt-3">
+          {p.contato && (
+            <a
+              href={waLink(p.contato, `Olá, ${p.nome.split(" ")[0]}! Aqui é seu Agente Comunitário de Saúde. `)}
+              target="_blank"
+              rel="noreferrer"
+              className="btn-whatsapp flex-1 sm:flex-none"
+            >
+              <MessageCircle className="h-4 w-4" /> WhatsApp
+            </a>
+          )}
+          <button type="button" onClick={copiarResumo} className="btn-outline flex-1 sm:flex-none">
+            {copiado ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+            {copiado ? "Resumo copiado!" : "Copiar p/ WhatsApp"}
+          </button>
+          <button
+            type="button"
+            onClick={() => setModo(modo === "historico" ? "registrar" : "historico")}
+            className={`flex-1 sm:flex-none ${modo === "historico" ? "btn-primary" : "btn-secondary"}`}
+          >
+            {modo === "historico" ? (
+              <>
+                <SlidersHorizontal className="h-4 w-4" /> Registrar / Editar
+              </>
+            ) : (
+              <>
+                <FileText className="h-4 w-4" /> Voltar ao Histórico
+              </>
+            )}
           </button>
         </div>
-        {p.contato && (
-          <a
-            href={waLink(p.contato, `Olá, ${p.nome.split(" ")[0]}! Aqui é seu Agente Comunitário de Saúde. `)}
-            target="_blank"
-            rel="noreferrer"
-            className="btn-whatsapp mt-3 w-full sm:w-auto"
-          >
-            <MessageCircle className="h-4 w-4" /> WhatsApp {p.contato}
-          </a>
-        )}
       </header>
 
       <section className={`card ${p.condicoes ? "border-warning/50 bg-warning-soft" : ""}`}>
@@ -209,255 +281,614 @@ function Ficha() {
       {mae && <VinculoFamiliar paciente={mae} tipo="mae" />}
       {filho && <VinculoFamiliar paciente={filho} tipo="filho" />}
 
-      {gest && <GestanteCard p={p} />}
-      <PuerperioCard p={p} />
-      <PeriodicaCard p={p} />
-      {!p.saida && <EncerrarGestacao id={p.id} ativa={!!gest} semanas={gest?.semanas ?? null} />}
-
       {semConsultaMes && (
         <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-danger-soft p-3 text-sm font-semibold text-destructive">
           <AlertTriangle className="h-5 w-5 shrink-0" /> Sem consulta realizada neste mês (meta: 1 por mês).
         </div>
       )}
 
-      <div className={`grid gap-1 rounded-xl bg-muted p-1 ${tabs.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
-        {tabs.map((t) => (
-          <button
-            key={t}
-            onClick={() => setTab(t)}
-            className={`rounded-lg py-2 text-xs font-semibold capitalize sm:text-sm ${
-              tab === t ? "bg-card shadow-sm" : "text-muted-foreground"
-            }`}
-          >
-            {t}
-          </button>
-        ))}
-      </div>
+      {modo === "historico" ? (
+        <div className="space-y-4">
+          <LembretesPaciente patient={p} gest={gest} />
 
-      {tab === "consultas" && (
-        <div className="space-y-3">
-          {isChild024(p) && (
-            <div className="card space-y-2">
-              <div className="flex justify-between gap-3 text-sm font-semibold">
-                <span>Puericultura · médico/enfermeiro</span>
-                <span>{acompanhamento.clinicasTotal}/9</span>
-              </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full bg-success"
-                  style={{ width: `${Math.min(100, (acompanhamento.clinicasTotal / 9) * 100)}%` }}
-                />
-              </div>
-              <div className="flex justify-between gap-3 text-xs font-semibold text-muted-foreground">
-                <span>Consultas odontológicas</span>
-                <span>{acompanhamento.odontologicasTotal}</span>
-              </div>
-            </div>
-          )}
-          {gest && (
-            <div className="card space-y-3">
-              <div className="flex justify-between text-sm font-semibold">
-                <span>
-                  Pré-natal{gest.semanas != null ? ` · ${gest.semanas} semanas` : ""}
-                </span>
-                <span>{gest.total}/7 consultas</span>
-              </div>
-              <div className="h-2.5 overflow-hidden rounded-full bg-muted">
-                <div className="h-full bg-success" style={{ width: `${Math.min(100, (gest.total / 7) * 100)}%` }} />
-              </div>
-              <ul className="space-y-1 text-sm">
-                <Meta
-                  ok={gest.mes >= gest.metaMes}
-                  txt={`Neste mês: ${gest.mes}/${gest.metaMes} consulta(s)${
-                    gest.metaMes === 2 ? " (a partir de 30 sem.: 2 por mês)" : " (ir ao posto todo mês)"
-                  }`}
-                />
-                <Meta ok={gest.dentista} txt={`Consulta odontológica: ${gest.dentistaTotal}/1`} />
-                <Meta
-                  ok={!!p.vacinas["g_dtpa"]}
-                  txt={p.vacinas["g_dtpa"] ? `dTpa aplicada em ${fmtDate(p.vacinas["g_dtpa"])}` : "dTpa não aplicada"}
-                />
-              </ul>
+          <ResumoClinicoCard p={p} gest={gest} listaVac={listaVac} onAbrirRegistro={(t) => { setTab(t); setModo("registrar"); }} />
+
+          <PatientCharts consultas={cs} />
+
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-bold">Histórico de consultas ({cs.length})</h2>
               <button
-                className="btn-outline w-full"
+                type="button"
+                className="btn-secondary px-3 text-xs"
                 onClick={() => {
-                  const hoje = new Date();
-                  const y = hoje.getFullYear();
-                  const m = hoje.getMonth();
-                  const fim = new Date(y, m + 1, 0).getDate();
-                  const dias =
-                    gest.metaMes === 2
-                      ? [Math.min(hoje.getDate() + 1, fim), Math.min(Math.max(hoje.getDate() + 14, 15), fim)]
-                      : [Math.min(hoje.getDate() + 1, fim)];
-                  const iso = (d: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-                  update((st) => ({
-                    ...st,
-                    tarefas: [
-                      ...st.tarefas,
-                      ...dias.map((d, i) => ({
-                        id: uid(),
-                        titulo: `Agendar pré-natal${dias.length > 1 ? ` (${i + 1}ª do mês)` : ""} — ${p.nome}`,
-                        patientId: p.id,
-                        prazo: iso(d),
-                        done: false,
-                      })),
-                    ],
-                  }));
-                  alert(`${dias.length} lembrete(s) criado(s) em Tarefas.`);
+                  setTab("consultas");
+                  setModo("registrar");
                 }}
               >
-                Criar lembretes do mês ({gest.metaMes} consulta{gest.metaMes > 1 ? "s" : ""})
+                <Plus className="h-4 w-4" /> Registrar consulta
               </button>
             </div>
-          )}
-          <NovaConsulta patient={p} consultas={cs} />
-          {cs.map((c) => (
-            <div key={c.id} className="card flex items-start gap-3">
-              <Stethoscope className="mt-0.5 h-5 w-5 shrink-0 text-secondary" />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold">{PROF_LABEL[c.profissional]}</span>
-                  <StatusBadge s={c.status} />
-                </div>
-                <div className="text-xs text-muted-foreground">{fmtDate(c.data)}</div>
-                {(c.pa || c.peso || c.altura) && (
-                  <p className="mt-1 text-xs font-semibold">
-                    {[c.pa && `PA ${c.pa}`, c.peso && `Peso ${c.peso} kg`, c.altura && `Altura ${c.altura} cm`]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </p>
-                )}
-                {c.observacao && <p className="mt-1 text-sm">{c.observacao}</p>}
-                <select
-                  className="mt-2 rounded-lg border bg-card px-2 py-1 text-xs"
-                  value={c.status}
-                  onChange={(e) =>
-                    update((st) => ({
-                      ...st,
-                      consultas: st.consultas.map((x) =>
-                        x.id === c.id ? { ...x, status: e.target.value as StatusConsulta } : x,
-                      ),
-                    }))
-                  }
-                >
-                  {Object.entries(STATUS_LABEL).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <button
-                aria-label="Excluir"
-                onClick={() => update((st) => ({ ...st, consultas: st.consultas.filter((x) => x.id !== c.id) }))}
-                className="p-1 text-muted-foreground hover:text-destructive"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-          {cs.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma consulta registrada.</p>}
+            {cs.length === 0 ? (
+              <div className="card text-sm text-muted-foreground">Nenhuma consulta registrada ainda.</div>
+            ) : (
+              cs.map((c) => <ConsultaCard key={c.id} c={c} patient={p} consultas={cs} />)
+            )}
+          </section>
         </div>
-      )}
+      ) : (
+        <div className="space-y-4">
+          {gest && <GestanteCard p={p} />}
+          <PuerperioCard p={p} />
+          <PeriodicaCard p={p} />
+          {!p.saida && <EncerrarGestacao id={p.id} ativa={!!gest} semanas={gest?.semanas ?? null} />}
 
-      {tab === "visitas" && (
-        <div className="space-y-3">
-          <div className="card flex flex-wrap items-center justify-between gap-2 text-sm">
-            <div>
-              <div className="font-semibold">Histórico de visitas domiciliares</div>
-              <div className="text-xs text-muted-foreground">
-                Última visita: {visitas[0] ? fmtDate(visitas[0].data) : "nenhuma"}
-              </div>
-            </div>
-            <div className="flex gap-2">
-              <span className="chip bg-success-soft text-success">{visitasMes} neste mês</span>
-              <span className="chip">{visitas.length} no total</span>
-            </div>
-          </div>
-          <NovaVisita patientId={p.id} />
-          {visitas.map((v) => (
-            <div key={v.id} className="card flex items-start gap-3">
-              <Home className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold">{TIPO_VISITA_LABEL[v.tipo]}</span>
-                  <DesfechoVisitaBadge d={v.desfecho} />
-                </div>
-                <div className="text-xs text-muted-foreground">{fmtDate(v.data)}</div>
-                {v.observacao && <p className="mt-1 whitespace-pre-wrap text-sm">{v.observacao}</p>}
-              </div>
+          <div className={`grid gap-1 rounded-xl bg-muted p-1 ${editTabs.length === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
+            {editTabs.map((t) => (
               <button
-                aria-label="Excluir visita"
-                onClick={() =>
-                  update((st) => ({
-                    ...st,
-                    visitas: (st.visitas ?? []).filter((x) => x.id !== v.id),
-                  }))
-                }
-                className="p-1 text-muted-foreground hover:text-destructive"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          ))}
-          {visitas.length === 0 && (
-            <p className="text-sm text-muted-foreground">Nenhuma visita domiciliar registrada para este paciente.</p>
-          )}
-        </div>
-      )}
-
-      {tab === "vacinas" && (
-        <div className="space-y-2">
-          <p className="text-sm text-muted-foreground">
-            {listaVac.filter((v) => p.vacinas[v.id]).length}/{listaVac.length} tomadas. Toque para marcar; ajuste a data
-            de aplicação.
-          </p>
-          {listaVac.map((v) => {
-            const d = p.vacinas[v.id];
-            const devida = v.devida;
-            const setV = (val?: string) =>
-              update((st) => ({
-                ...st,
-                patients: st.patients.map((x) => {
-                  if (x.id !== p.id) return x;
-                  const vac = { ...x.vacinas };
-                  if (val) vac[v.id] = val;
-                  else delete vac[v.id];
-                  return { ...x, vacinas: vac };
-                }),
-              }));
-            return (
-              <div
-                key={v.id}
-                className={`flex items-center gap-3 rounded-2xl border p-3 ${
-                  d ? "border-success/40 bg-success-soft" : "border-destructive/30 bg-danger-soft"
+                key={t}
+                onClick={() => setTab(t)}
+                className={`rounded-lg py-2 text-xs font-semibold capitalize sm:text-sm ${
+                  tab === t ? "bg-card shadow-sm" : "text-muted-foreground"
                 }`}
               >
-                <button
-                  disabled={v.bloqueada && !d}
-                  onClick={() => setV(d ? undefined : todayISO())}
-                  aria-label={d ? "Desmarcar" : "Marcar tomada"}
-                  className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${
-                    d ? "bg-success text-primary-foreground" : "bg-destructive text-destructive-foreground"
-                  }`}
-                >
-                  {d ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
-                </button>
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold">{v.nome}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {v.info} · {d ? "Tomada" : devida ? "Pendente (atrasada)" : "Não tomada"}
+                {t}
+              </button>
+            ))}
+          </div>
+
+          {tab === "consultas" && (
+            <div className="space-y-3">
+              {isChild024(p) && (
+                <div className="card space-y-2">
+                  <div className="flex justify-between gap-3 text-sm font-semibold">
+                    <span>Puericultura · médico/enfermeiro</span>
+                    <span>{acompanhamento.clinicasTotal}/9</span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+                    <div
+                      className="h-full bg-success"
+                      style={{ width: `${Math.min(100, (acompanhamento.clinicasTotal / 9) * 100)}%` }}
+                    />
+                  </div>
+                  <div className="flex justify-between gap-3 text-xs font-semibold text-muted-foreground">
+                    <span>Consultas odontológicas</span>
+                    <span>{acompanhamento.odontologicasTotal}</span>
                   </div>
                 </div>
-                {d ? (
-                  <input
-                    type="date"
-                    className="rounded-lg border bg-card px-2 py-1 text-xs"
-                    value={d}
-                    onChange={(e) => e.target.value && setV(e.target.value)}
-                  />
+              )}
+
+              {gest && (
+                <div className="card space-y-3">
+                  <div className="flex justify-between text-sm font-semibold">
+                    <span>
+                      Pré-natal{gest.semanas != null ? ` · ${gest.semanas} semanas` : ""}
+                    </span>
+                    <span>{gest.total}/7 consultas</span>
+                  </div>
+                  <div className="h-2.5 overflow-hidden rounded-full bg-muted">
+                    <div className="h-full bg-success" style={{ width: `${Math.min(100, (gest.total / 7) * 100)}%` }} />
+                  </div>
+                  <ul className="space-y-1 text-sm">
+                    <Meta
+                      ok={gest.mes >= gest.metaMes}
+                      txt={`Neste mês: ${gest.mes}/${gest.metaMes} consulta(s)${
+                        gest.metaMes === 2 ? " (a partir de 30 sem.: 2 por mês)" : " (ir ao posto todo mês)"
+                      }`}
+                    />
+                    <Meta ok={gest.dentista} txt={`Consulta odontológica: ${gest.dentistaTotal}/1`} />
+                    <Meta
+                      ok={!!p.vacinas["g_dtpa"]}
+                      txt={p.vacinas["g_dtpa"] ? `dTpa aplicada em ${fmtDate(p.vacinas["g_dtpa"])}` : "dTpa não aplicada"}
+                    />
+                  </ul>
+                  <button
+                    type="button"
+                    className="btn-primary w-full"
+                    onClick={() => setTab("lembretes")}
+                  >
+                    <Bell className="h-4 w-4" /> Gerenciar / Criar lembretes para esta paciente
+                  </button>
+                </div>
+              )}
+
+              <NovaConsulta patient={p} consultas={cs} />
+              {cs.map((c) => (
+                <ConsultaCard key={c.id} c={c} patient={p} consultas={cs} permitirExcluir />
+              ))}
+              {cs.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma consulta registrada.</p>}
+            </div>
+          )}
+
+          {tab === "lembretes" && <LembretesPaciente patient={p} gest={gest} />}
+
+          {tab === "vacinas" && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                {listaVac.filter((v) => p.vacinas[v.id]).length}/{listaVac.length} tomadas. Toque para marcar; ajuste a
+                data de aplicação.
+              </p>
+              {listaVac.map((v) => {
+                const d = p.vacinas[v.id];
+                const devida = v.devida;
+                const setV = (val?: string) =>
+                  update((st) => ({
+                    ...st,
+                    patients: st.patients.map((x) => {
+                      if (x.id !== p.id) return x;
+                      const vac = { ...x.vacinas };
+                      if (val) vac[v.id] = val;
+                      else delete vac[v.id];
+                      return { ...x, vacinas: vac };
+                    }),
+                  }));
+                return (
+                  <div
+                    key={v.id}
+                    className={`flex items-center gap-3 rounded-2xl border p-3 ${
+                      d ? "border-success/40 bg-success-soft" : "border-destructive/30 bg-danger-soft"
+                    }`}
+                  >
+                    <button
+                      disabled={v.bloqueada && !d}
+                      onClick={() => setV(d ? undefined : todayISO())}
+                      aria-label={d ? "Desmarcar" : "Marcar tomada"}
+                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${
+                        d ? "bg-success text-primary-foreground" : "bg-destructive text-destructive-foreground"
+                      }`}
+                    >
+                      {d ? <Check className="h-5 w-5" /> : <X className="h-5 w-5" />}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-semibold">{v.nome}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {v.info} · {d ? "Tomada" : devida ? "Pendente (atrasada)" : "Não tomada"}
+                      </div>
+                    </div>
+                    {d ? (
+                      <input
+                        type="date"
+                        className="rounded-lg border bg-card px-2 py-1 text-xs"
+                        value={d}
+                        onChange={(e) => e.target.value && setV(e.target.value)}
+                      />
+                    ) : (
+                      <Syringe className="h-4 w-4 shrink-0 text-destructive" />
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {tab === "dados" && (
+            <div className="card space-y-2 text-sm">
+              <button
+                type="button"
+                onClick={() => setEditCadastro(true)}
+                className="btn-primary mb-2 w-full"
+              >
+                <Pencil className="h-4 w-4" /> Editar dados cadastrais do paciente
+              </button>
+              <Row k="Sexo" v={p.sexo === "feminino" ? "Feminino" : p.sexo === "masculino" ? "Masculino" : undefined} />
+              <Row k="Nome da mãe" v={p.nomeMae} />
+              <Row k="Endereço" v={p.endereco} />
+              <Row k="Microárea" v={p.microarea} />
+              <Row k="Contato" v={p.contato} />
+              {p.gestante && (
+                <>
+                  {p.gestante.dum && <Row k="DUM" v={fmtDate(p.gestante.dum)} />}
+                  <Row k="DPP" v={fmtDate(gestDpp(p))} />
+                  <Row k="Idade gestacional" v={igLabel(gestIG(p))} />
+                  <Row k="Pré-natal" v={p.gestante.preNatal} />
+                </>
+              )}
+              {p.cuidados && (
+                <>
+                  <Row k="Frequência de visitas" v={p.cuidados.frequencia} />
+                  <Row k="Cuidados" v={p.cuidados.observacoes} />
+                </>
+              )}
+              {(p.gestacoesEncerradas ?? []).map((g, i) => (
+                <Row
+                  key={i}
+                  k={`Gestação encerrada ${fmtDate(g.data)}`}
+                  v={`${DESFECHO_LABEL[g.tipo]}${g.motivo ? ` — ${g.motivo}` : ""}`}
+                />
+              ))}
+              {!p.saida && <MudancaArea id={p.id} />}
+              <button
+                onClick={() => {
+                  if (
+                    confirm(
+                      'Excluir definitivamente este paciente? Ele não ficará no histórico. Use "Mudou-se" se ele saiu da área.',
+                    )
+                  ) {
+                    update((st) => ({
+                      ...st,
+                      patients: st.patients.filter((x) => x.id !== p.id),
+                      consultas: st.consultas.filter((c) => c.patientId !== p.id),
+                      tarefas: st.tarefas.filter((t) => t.patientId !== p.id),
+                    }));
+                    nav({ to: "/pacientes" });
+                  }
+                }}
+                className="btn mt-1 w-full text-xs text-muted-foreground"
+              >
+                <Trash2 className="h-4 w-4" /> Excluir definitivamente (cadastro errado)
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Resumo clínico consolidado exibido na tela principal do prontuário. */
+function ResumoClinicoCard({
+  p,
+  gest,
+  listaVac,
+  onAbrirRegistro,
+}: {
+  p: Patient;
+  gest: ReturnType<typeof gestStats> | null;
+  listaVac: { id: string; nome: string; devida: boolean }[];
+  onAbrirRegistro: (t: EditTab) => void;
+}) {
+  const s = useAcs();
+  const ac = consultaStats(s, p);
+  const pu = puerperioStatus(p);
+  const per = periodicaStatus(s, p);
+  const vacTomadas = listaVac.filter((v) => p.vacinas[v.id]).length;
+  const vacAtrasadas = listaVac.filter((v) => v.devida && !p.vacinas[v.id]).length;
+  const examesFeitos = EXAMES_GESTANTE.filter((e) => p.gestante?.exames?.[e.id]).length;
+
+  return (
+    <section className="card space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-bold">Resumo do acompanhamento</h2>
+        <span className="text-xs text-muted-foreground">
+          {p.endereco ? `${p.endereco}${p.microarea ? ` · MA ${p.microarea}` : ""}` : "Sem endereço"}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+        <div className="rounded-xl bg-muted/60 p-3">
+          <div className="font-display text-xl font-bold text-primary">{ac.clinicasTotal}</div>
+          <div className="text-xs font-semibold text-muted-foreground">Consultas clínicas</div>
+        </div>
+        <div className="rounded-xl bg-muted/60 p-3">
+          <div className="font-display text-xl font-bold text-secondary">{ac.odontologicasTotal}</div>
+          <div className="text-xs font-semibold text-muted-foreground">Odontológicas</div>
+        </div>
+        {listaVac.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onAbrirRegistro("vacinas")}
+            className={`rounded-xl p-3 text-left ${vacAtrasadas > 0 ? "bg-danger-soft" : "bg-success-soft"}`}
+          >
+            <div className={`font-display text-xl font-bold ${vacAtrasadas > 0 ? "text-destructive" : "text-success"}`}>
+              {vacTomadas}/{listaVac.length}
+            </div>
+            <div className="text-xs font-semibold text-muted-foreground">
+              Vacinas{vacAtrasadas > 0 ? ` (${vacAtrasadas} pend.)` : " em dia"}
+            </div>
+          </button>
+        )}
+        {gest && (
+          <div className="rounded-xl bg-info-soft p-3">
+            <div className="font-display text-lg font-bold text-info">{igLabel(gestIG(p))}</div>
+            <div className="text-xs font-semibold text-muted-foreground">DPP {fmtDate(gestDpp(p))}</div>
+          </div>
+        )}
+      </div>
+
+      {gest && (
+        <div className="space-y-1.5 rounded-xl border bg-muted/30 p-3 text-xs">
+          <div className="flex flex-wrap justify-between gap-2 font-semibold">
+            <span>Pré-natal: {gest.total}/7 consultas (mês: {gest.mes}/{gest.metaMes})</span>
+            <span>Exames: {examesFeitos}/{EXAMES_GESTANTE.length}</span>
+          </div>
+          <div className="text-muted-foreground">
+            dTpa: {p.vacinas["g_dtpa"] ? `Aplicada (${fmtDate(p.vacinas["g_dtpa"])})` : "Não aplicada"} · Captação precoce:{" "}
+            {p.gestante?.captacaoPrecoce === true ? "Sim" : p.gestante?.captacaoPrecoce === false ? "Não" : "Não informada"}
+          </div>
+        </div>
+      )}
+
+      {pu && p.puerperio && (
+        <div
+          className={`rounded-xl border p-3 text-xs font-semibold ${
+            pu.status === "concluida"
+              ? "border-success/40 bg-success-soft text-success"
+              : pu.status === "atraso"
+                ? "border-destructive/40 bg-danger-soft text-destructive"
+                : "border-warning/40 bg-warning-soft text-warning"
+          }`}
+        >
+          1ª consulta puerperal / RN (parto {fmtDate(p.puerperio.parto)}):{" "}
+          {pu.status === "concluida"
+            ? "Concluída"
+            : pu.status === "atraso"
+              ? `Em atraso (${-pu.restam} dias) · limite ${fmtDate(pu.limite)}`
+              : `Pendente · faltam ${pu.restam} dias (limite ${fmtDate(pu.limite)})`}
+        </div>
+      )}
+
+      {per && (
+        <div
+          className={`rounded-xl border p-3 text-xs font-semibold ${
+            per.nivel === "verde"
+              ? "border-success/40 bg-success-soft text-success"
+              : per.nivel === "amarelo"
+                ? "border-warning/40 bg-warning-soft text-warning"
+                : "border-destructive/40 bg-danger-soft text-destructive"
+          }`}
+        >
+          Consulta periódica ({per.prazo === 180 ? "a cada 6 meses" : "a cada 1 ano"}):{" "}
+          {!per.ultima
+            ? "Sem consulta registrada"
+            : per.restam < 0
+              ? `Atrasada há ${-per.restam} dias (última: ${fmtDate(per.ultima)})`
+              : `Faltam ${per.restam} dias (última: ${fmtDate(per.ultima)})`}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Caixa em evidência de lembretes atuais + quadro de lembretes anteriores (todos editáveis). */
+function LembretesPaciente({
+  patient,
+  gest,
+}: {
+  patient: Patient;
+  gest: ReturnType<typeof gestStats> | null;
+}) {
+  const s = useAcs();
+  const today = todayISO();
+  const todos = s.tarefas.filter((t) => t.patientId === patient.id);
+  const atuais = todos
+    .filter((t) => !t.done)
+    .sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9"));
+  const anteriores = todos
+    .filter((t) => t.done)
+    .sort((a, b) => (b.prazo ?? "").localeCompare(a.prazo ?? ""));
+
+  const [novoAberto, setNovoAberto] = useState(false);
+  const [titulo, setTitulo] = useState("");
+  const [prazo, setPrazo] = useState(today);
+  const [hora, setHora] = useState("");
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editForm, setEditForm] = useState({ titulo: "", prazo: "", hora: "" });
+  const [mostrarAnteriores, setMostrarAnteriores] = useState(false);
+
+  function abrirEdicao(t: Tarefa) {
+    setEditId(t.id);
+    setEditForm({ titulo: t.titulo, prazo: t.prazo ?? "", hora: t.hora ?? "" });
+  }
+
+  function salvarEdicao(id: string) {
+    if (!editForm.titulo.trim()) return;
+    update((st) => ({
+      ...st,
+      tarefas: st.tarefas.map((x) =>
+        x.id === id
+          ? {
+              ...x,
+              titulo: editForm.titulo.trim(),
+              prazo: editForm.prazo || undefined,
+              hora: editForm.hora || undefined,
+            }
+          : x,
+      ),
+    }));
+    setEditId(null);
+  }
+
+  function criarNovo() {
+    if (!titulo.trim()) return;
+    update((st) => ({
+      ...st,
+      tarefas: [
+        ...st.tarefas,
+        {
+          id: uid(),
+          titulo: titulo.trim(),
+          patientId: patient.id,
+          prazo: prazo || undefined,
+          hora: hora || undefined,
+          done: false,
+        },
+      ],
+    }));
+    setTitulo("");
+    setPrazo(today);
+    setHora("");
+    setNovoAberto(false);
+  }
+
+  function criarAtalhoPreNatal() {
+    if (!gest) return;
+    const hoje = new Date();
+    const y = hoje.getFullYear();
+    const m = hoje.getMonth();
+    const fim = new Date(y, m + 1, 0).getDate();
+    const dias =
+      gest.metaMes === 2
+        ? [Math.min(hoje.getDate() + 1, fim), Math.min(Math.max(hoje.getDate() + 14, 15), fim)]
+        : [Math.min(hoje.getDate() + 1, fim)];
+    const iso = (d: number) => `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    update((st) => ({
+      ...st,
+      tarefas: [
+        ...st.tarefas,
+        ...dias.map((d, i) => ({
+          id: uid(),
+          titulo: `Agendar pré-natal${dias.length > 1 ? ` (${i + 1}ª do mês)` : ""} — ${patient.nome}`,
+          patientId: patient.id,
+          prazo: iso(d),
+          done: false,
+        })),
+      ],
+    }));
+  }
+
+  const temVencido = atuais.some((t) => t.prazo && t.prazo < today);
+
+  return (
+    <section
+      className={`space-y-3 rounded-2xl border-2 p-4 ${
+        temVencido
+          ? "border-destructive/50 bg-danger-soft/50"
+          : atuais.length > 0
+            ? "border-primary/40 bg-info-soft/40"
+            : "border-border bg-card"
+      }`}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          {atuais.length > 0 ? (
+            <BellRing className={`h-5 w-5 ${temVencido ? "text-destructive" : "text-primary"}`} />
+          ) : (
+            <Bell className="h-5 w-5 text-muted-foreground" />
+          )}
+          <h2 className="text-base font-bold">
+            Lembretes do paciente {atuais.length > 0 ? `(${atuais.length} ativo${atuais.length > 1 ? "s" : ""})` : ""}
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {gest && (
+            <button type="button" onClick={criarAtalhoPreNatal} className="btn-outline min-h-9 px-3 text-xs">
+              + Pré-natal do mês ({gest.metaMes})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setNovoAberto((v) => !v)}
+            className="btn-primary min-h-9 px-3 text-xs"
+          >
+            <Plus className="h-4 w-4" /> Criar lembrete
+          </button>
+        </div>
+      </div>
+
+      {novoAberto && (
+        <div className="space-y-3 rounded-xl border bg-card p-3">
+          <div>
+            <label className="label">O que lembrar / tarefa *</label>
+            <input
+              className="input"
+              value={titulo}
+              maxLength={160}
+              placeholder={`Ex: Agendar exame / retorno de ${patient.nome.split(" ")[0]}`}
+              onChange={(e) => setTitulo(e.target.value)}
+            />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label className="label">Data</label>
+              <input type="date" className="input" value={prazo} onChange={(e) => setPrazo(e.target.value)} />
+            </div>
+            <div>
+              <label className="label">Hora (opcional)</label>
+              <input type="time" className="input" value={hora} onChange={(e) => setHora(e.target.value)} />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button type="button" className="btn-primary flex-1" disabled={!titulo.trim()} onClick={criarNovo}>
+              Salvar lembrete
+            </button>
+            <button type="button" className="btn-outline" onClick={() => setNovoAberto(false)}>
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
+      {atuais.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          Nenhum lembrete pendente para este paciente. Clique em <strong>Criar lembrete</strong> acima ou adicione pelo
+          menu <strong>Tarefas</strong>.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {atuais.map((t) => {
+            const late = t.prazo && t.prazo < today;
+            const editando = editId === t.id;
+            return (
+              <div key={t.id} className="rounded-xl border bg-card p-3">
+                {editando ? (
+                  <div className="space-y-2">
+                    <input
+                      className="input"
+                      value={editForm.titulo}
+                      onChange={(e) => setEditForm({ ...editForm, titulo: e.target.value })}
+                    />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        type="date"
+                        className="input"
+                        value={editForm.prazo}
+                        onChange={(e) => setEditForm({ ...editForm, prazo: e.target.value })}
+                      />
+                      <input
+                        type="time"
+                        className="input"
+                        value={editForm.hora}
+                        onChange={(e) => setEditForm({ ...editForm, hora: e.target.value })}
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <button type="button" className="btn-primary min-h-9 flex-1 text-xs" onClick={() => salvarEdicao(t.id)}>
+                        Salvar
+                      </button>
+                      <button type="button" className="btn-outline min-h-9 text-xs" onClick={() => setEditId(null)}>
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
                 ) : (
-                  <Syringe className="h-4 w-4 shrink-0 text-destructive" />
+                  <div className="flex items-start gap-2.5">
+                    <button
+                      type="button"
+                      aria-label="Marcar como concluído"
+                      onClick={() =>
+                        update((st) => ({
+                          ...st,
+                          tarefas: st.tarefas.map((x) => (x.id === t.id ? { ...x, done: true } : x)),
+                        }))
+                      }
+                      className="mt-0.5 text-muted-foreground hover:text-success"
+                    >
+                      <Circle className="h-5 w-5" />
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold">{t.titulo}</div>
+                      <div className={`text-xs ${late ? "font-bold text-destructive" : "text-muted-foreground"}`}>
+                        {t.prazo ? fmtDate(t.prazo) : "Sem data"}
+                        {t.hora ? ` · ${t.hora}` : ""}
+                        {late ? " · VENCIDO" : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => abrirEdicao(t)}
+                      className="rounded-lg border px-2 py-1 text-xs font-semibold hover:bg-muted"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Excluir lembrete"
+                      onClick={() => update((st) => ({ ...st, tarefas: st.tarefas.filter((x) => x.id !== t.id) }))}
+                      className="p-1 text-muted-foreground hover:text-destructive"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 )}
               </div>
             );
@@ -465,57 +896,274 @@ function Ficha() {
         </div>
       )}
 
-      {tab === "dados" && (
-        <div className="card space-y-2 text-sm">
-          <Row k="Sexo" v={p.sexo === "feminino" ? "Feminino" : p.sexo === "masculino" ? "Masculino" : undefined} />
-          <Row k="Nome da mãe" v={p.nomeMae} />
-          <Row k="Endereço" v={p.endereco} />
-          <Row k="Microárea" v={p.microarea} />
-          <Row k="Contato" v={p.contato} />
-          {p.gestante && (
-            <>
-              {p.gestante.dum && <Row k="DUM" v={fmtDate(p.gestante.dum)} />}
-              <Row k="DPP" v={fmtDate(gestDpp(p))} />
-              <Row k="Idade gestacional" v={igLabel(gestIG(p))} />
-              <Row k="Pré-natal" v={p.gestante.preNatal} />
-            </>
-          )}
-          {p.cuidados && (
-            <>
-              <Row k="Frequência de visitas" v={p.cuidados.frequencia} />
-              <Row k="Cuidados" v={p.cuidados.observacoes} />
-            </>
-          )}
-          {(p.gestacoesEncerradas ?? []).map((g, i) => (
-            <Row
-              key={i}
-              k={`Gestação encerrada ${fmtDate(g.data)}`}
-              v={`${DESFECHO_LABEL[g.tipo]}${g.motivo ? ` — ${g.motivo}` : ""}`}
-            />
-          ))}
-          {!p.saida && <MudancaArea id={p.id} />}
+      {anteriores.length > 0 && (
+        <div className="border-t pt-2">
           <button
-            onClick={() => {
-              if (
-                confirm(
-                  'Excluir definitivamente este paciente? Ele não ficará no histórico. Use "Mudou-se" se ele saiu da área.',
-                )
-              ) {
-                update((st) => ({
-                  ...st,
-                  patients: st.patients.filter((x) => x.id !== p.id),
-                  consultas: st.consultas.filter((c) => c.patientId !== p.id),
-                  visitas: (st.visitas ?? []).filter((v) => v.patientId !== p.id),
-                }));
-                nav({ to: "/pacientes" });
-              }
-            }}
-            className="btn mt-1 w-full text-xs text-muted-foreground"
+            type="button"
+            onClick={() => setMostrarAnteriores((v) => !v)}
+            className="text-xs font-bold text-muted-foreground hover:text-foreground"
           >
-            <Trash2 className="h-4 w-4" /> Excluir definitivamente (cadastro errado)
+            {mostrarAnteriores ? "Ocultar" : "Ver"} lembretes anteriores ({anteriores.length})
           </button>
+          {mostrarAnteriores && (
+            <div className="mt-2 space-y-2">
+              {anteriores.map((t) => {
+                const editando = editId === t.id;
+                return (
+                  <div key={t.id} className="rounded-xl border bg-muted/40 p-2.5">
+                    {editando ? (
+                      <div className="space-y-2">
+                        <input
+                          className="input"
+                          value={editForm.titulo}
+                          onChange={(e) => setEditForm({ ...editForm, titulo: e.target.value })}
+                        />
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <input
+                            type="date"
+                            className="input"
+                            value={editForm.prazo}
+                            onChange={(e) => setEditForm({ ...editForm, prazo: e.target.value })}
+                          />
+                          <input
+                            type="time"
+                            className="input"
+                            value={editForm.hora}
+                            onChange={(e) => setEditForm({ ...editForm, hora: e.target.value })}
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <button type="button" className="btn-primary min-h-9 flex-1 text-xs" onClick={() => salvarEdicao(t.id)}>
+                            Salvar
+                          </button>
+                          <button type="button" className="btn-outline min-h-9 text-xs" onClick={() => setEditId(null)}>
+                            Cancelar
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold line-through opacity-80">{t.titulo}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {t.prazo ? fmtDate(t.prazo) : "Sem data"}
+                            {t.hora ? ` · ${t.hora}` : ""} · Concluído
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          title="Reabrir lembrete"
+                          onClick={() =>
+                            update((st) => ({
+                              ...st,
+                              tarefas: st.tarefas.map((x) => (x.id === t.id ? { ...x, done: false } : x)),
+                            }))
+                          }
+                          className="rounded-lg border px-2 py-1 text-[11px] font-semibold hover:bg-card"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => abrirEdicao(t)}
+                          className="rounded-lg border px-2 py-1 text-[11px] font-semibold hover:bg-card"
+                        >
+                          Editar
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
+    </section>
+  );
+}
+
+/** Card de consulta com DATA EM DESTAQUE, PA em mmHg e botão RETIFICAR. */
+function ConsultaCard({
+  c,
+  patient,
+  consultas,
+  permitirExcluir = false,
+}: {
+  c: Consulta;
+  patient: Patient;
+  consultas: Consulta[];
+  permitirExcluir?: boolean;
+}) {
+  const [retificando, setRetificando] = useState(false);
+  const [data, setData] = useState(c.data);
+  const [prof, setProf] = useState<Profissional>(c.profissional);
+  const [status, setStatus] = useState<StatusConsulta>(c.status);
+  const [pa, setPa] = useState(formatPa(c.pa ?? ""));
+  const [peso, setPeso] = useState(c.peso ?? "");
+  const [altura, setAltura] = useState(c.altura ?? "");
+  const [obs, setObs] = useState(c.observacao ?? "");
+
+  if (retificando) {
+    return (
+      <div className="card space-y-3 border-primary/50">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-bold text-primary">Retificar consulta</span>
+          <button type="button" className="text-xs font-semibold text-muted-foreground" onClick={() => setRetificando(false)}>
+            Cancelar
+          </button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="label">Data</label>
+            <input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Profissional</label>
+            <select className="input" value={prof} onChange={(e) => setProf(e.target.value as Profissional)}>
+              {Object.entries(PROF_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Status</label>
+            <select className="input" value={status} onChange={(e) => setStatus(e.target.value as StatusConsulta)}>
+              {Object.entries(STATUS_LABEL).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <label className="label">Pressão Arterial (mmHg)</label>
+            <div className="relative">
+              <input
+                inputMode="numeric"
+                className="input pr-16"
+                value={pa}
+                placeholder="120/80"
+                onChange={(e) => setPa(formatPa(e.target.value))}
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
+                mmHg
+              </span>
+            </div>
+          </div>
+          <div>
+            <label className="label">Peso (kg)</label>
+            <input inputMode="decimal" className="input" value={peso} maxLength={6} onChange={(e) => setPeso(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Altura (cm)</label>
+            <input inputMode="decimal" className="input" value={altura} maxLength={6} onChange={(e) => setAltura(e.target.value)} />
+          </div>
+        </div>
+        <div>
+          <label className="label">Observações / justificativa</label>
+          <textarea className="input min-h-20 py-2" value={obs} maxLength={500} onChange={(e) => setObs(e.target.value)} />
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            className="btn-primary flex-1"
+            disabled={!data}
+            onClick={() => {
+              update((st) => ({
+                ...st,
+                consultas: st.consultas.map((x) =>
+                  x.id === c.id
+                    ? {
+                        ...x,
+                        data,
+                        profissional: prof,
+                        status,
+                        pa: pa.trim() || undefined,
+                        peso: peso.trim() || undefined,
+                        altura: altura.trim() || undefined,
+                        observacao: obs.trim() || undefined,
+                      }
+                    : x,
+                ),
+              }));
+              setRetificando(false);
+            }}
+          >
+            Salvar retificação
+          </button>
+          <button type="button" className="btn-outline" onClick={() => setRetificando(false)}>
+            Cancelar
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const paText = formatPaDisplay(c.pa);
+  const _unused = patient && consultas;
+  void _unused;
+
+  return (
+    <div className="card space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-2 rounded-xl bg-primary/10 px-3 py-1.5 text-sm font-bold text-primary">
+          <Calendar className="h-4 w-4" />
+          <span>{fmtDate(c.data)}</span>
+        </div>
+        <div className="flex items-center gap-2">
+          <StatusBadge s={c.status} />
+          <button
+            type="button"
+            onClick={() => {
+              setData(c.data);
+              setProf(c.profissional);
+              setStatus(c.status);
+              setPa(formatPa(c.pa ?? ""));
+              setPeso(c.peso ?? "");
+              setAltura(c.altura ?? "");
+              setObs(c.observacao ?? "");
+              setRetificando(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-bold hover:border-primary hover:text-primary"
+          >
+            <Pencil className="h-3.5 w-3.5" /> Retificar
+          </button>
+          {permitirExcluir && (
+            <button
+              aria-label="Excluir"
+              onClick={() => {
+                if (confirm("Excluir esta consulta?")) {
+                  update((st) => ({ ...st, consultas: st.consultas.filter((x) => x.id !== c.id) }));
+                }
+              }}
+              className="p-1 text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex items-start gap-2.5">
+        <Stethoscope className="mt-0.5 h-4 w-4 shrink-0 text-secondary" />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold">{PROF_LABEL[c.profissional]}</div>
+          {(paText || c.peso || c.altura) && (
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              {paText && <span className="chip bg-info-soft font-bold text-info">PA {paText}</span>}
+              {c.peso && <span className="chip font-semibold">Peso {c.peso} kg</span>}
+              {c.altura && <span className="chip font-semibold">Altura {c.altura} cm</span>}
+            </div>
+          )}
+          {c.observacao && <p className="mt-1.5 whitespace-pre-wrap text-sm">{c.observacao}</p>}
+        </div>
+      </div>
     </div>
   );
 }
@@ -534,102 +1182,7 @@ function StatusBadge({ s }: { s: StatusConsulta }) {
       : s === "agendada"
         ? "bg-info-soft text-info"
         : "bg-danger-soft text-destructive";
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${cls}`}>{STATUS_LABEL[s]}</span>;
-}
-
-function DesfechoVisitaBadge({ d }: { d: DesfechoVisita }) {
-  const cls =
-    d === "realizada"
-      ? "bg-success-soft text-success"
-      : d === "ausente"
-        ? "bg-warning-soft text-warning"
-        : "bg-danger-soft text-destructive";
-  return <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${cls}`}>{DESFECHO_VISITA_LABEL[d]}</span>;
-}
-
-function NovaVisita({ patientId }: { patientId: string }) {
-  const [open, setOpen] = useState(false);
-  const [data, setData] = useState(todayISO());
-  const [tipo, setTipo] = useState<TipoVisita>("rotina");
-  const [desfecho, setDesfecho] = useState<DesfechoVisita>("realizada");
-  const [obs, setObs] = useState("");
-
-  if (!open)
-    return (
-      <button onClick={() => setOpen(true)} className="btn-primary w-full">
-        + Registrar visita domiciliar
-      </button>
-    );
-
-  return (
-    <div className="card space-y-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <div>
-          <label className="label">Data da visita</label>
-          <input type="date" className="input" value={data} onChange={(e) => setData(e.target.value)} />
-        </div>
-        <div>
-          <label className="label">Tipo</label>
-          <select className="input" value={tipo} onChange={(e) => setTipo(e.target.value as TipoVisita)}>
-            {Object.entries(TIPO_VISITA_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="label">Situação</label>
-          <select className="input" value={desfecho} onChange={(e) => setDesfecho(e.target.value as DesfechoVisita)}>
-            {Object.entries(DESFECHO_VISITA_LABEL).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-      <div>
-        <label className="label">Observações da visita</label>
-        <textarea
-          className="input min-h-20 py-2"
-          value={obs}
-          maxLength={500}
-          placeholder="Ex: aferição de PA orientada, receita entregue, agendado retorno na UBS..."
-          onChange={(e) => setObs(e.target.value)}
-        />
-      </div>
-      <div className="flex gap-2">
-        <button
-          className="btn-primary flex-1"
-          disabled={!data}
-          onClick={() => {
-            update((st) => ({
-              ...st,
-              visitas: [
-                ...(st.visitas ?? []),
-                {
-                  id: uid(),
-                  patientId,
-                  data,
-                  tipo,
-                  desfecho,
-                  observacao: obs.trim() || undefined,
-                },
-              ],
-            }));
-            setObs("");
-            setOpen(false);
-          }}
-        >
-          Salvar visita
-        </button>
-        <button className="btn-outline" onClick={() => setOpen(false)}>
-          Cancelar
-        </button>
-      </div>
-    </div>
-  );
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${cls}`}>{STATUS_LABEL[s]}</span>;
 }
 
 function NovaConsulta({
@@ -657,12 +1210,14 @@ function NovaConsulta({
     .sort((a, b) => b.data.localeCompare(a.data));
   const [altura, setAltura] = useState(alturas[0]?.altura ?? "");
   const [corrigirAltura, setCorrigirAltura] = useState(false);
+
   if (!open)
     return (
       <button onClick={() => setOpen(true)} className="btn-secondary w-full">
         + Registrar consulta
       </button>
     );
+
   return (
     <div className="card space-y-3">
       <div>
@@ -704,8 +1259,19 @@ function NovaConsulta({
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="label">PA</label>
-          <input className="input" value={pa} maxLength={10} placeholder="120/80" onChange={(e) => setPa(e.target.value)} />
+          <label className="label">Pressão Arterial (mmHg)</label>
+          <div className="relative">
+            <input
+              inputMode="numeric"
+              className="input pr-16"
+              value={pa}
+              placeholder="120/80"
+              onChange={(e) => setPa(formatPa(e.target.value))}
+            />
+            <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-muted-foreground">
+              mmHg
+            </span>
+          </div>
         </div>
         <div>
           <label className="label">Peso (kg)</label>
@@ -1057,7 +1623,9 @@ function GestanteCard({ p }: { p: Patient }) {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div>
           <div className="label">Idade gestacional</div>
-          <div className="font-display text-lg font-bold text-primary">{igLabel(ig)}</div>
+          <div className={`font-display text-lg font-bold ${sem >= 40 ? "text-destructive" : "text-primary"}`}>
+            {igLabel(ig)}
+          </div>
         </div>
         <div>
           <div className="label">DPP</div>

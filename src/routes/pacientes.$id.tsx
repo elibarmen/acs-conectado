@@ -33,6 +33,7 @@ import {
   VACINAS,
   VACINAS_GESTANTE,
   DESFECHO_LABEL,
+  afastamentoConsultaStatus,
   consultaStats,
   gestStats,
   ageLabel,
@@ -106,6 +107,7 @@ function Ficha() {
   const child = isChild024(p);
   const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
   const pos40 = isGestante40Mais(p);
+  const afastamento = afastamentoConsultaStatus(s, p);
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
   const acompanhamento = consultaStats(s, p);
   const semConsultaMes = child && acompanhamento.clinicasMes === 0;
@@ -197,6 +199,40 @@ function Ficha() {
         </div>
       )}
 
+      {afastamento && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-destructive bg-danger-soft p-4">
+          <AlertTriangle className="h-6 w-6 shrink-0 text-destructive" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-destructive">
+              ATENÇÃO: {afastamento.label}
+            </div>
+            <p className="text-xs text-foreground">{afastamento.detalhe}</p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="btn bg-destructive px-3 text-xs font-bold text-destructive-foreground"
+              onClick={() => {
+                setModo("registrar");
+                setTab("consultas");
+              }}
+            >
+              Registrar consulta
+            </button>
+            <button
+              type="button"
+              className="btn-outline min-h-9 bg-card px-3 text-xs font-bold"
+              onClick={() => {
+                setModo("registrar");
+                setTab("lembretes");
+              }}
+            >
+              Criar lembrete
+            </button>
+          </div>
+        </div>
+      )}
+
       <header className="card space-y-3">
         <div className="min-w-0">
           <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
@@ -207,6 +243,11 @@ function Ficha() {
           <div className="mt-2 flex flex-wrap gap-1">
             {pos40 && (
               <span className="chip bg-destructive font-bold text-destructive-foreground">40+ semanas</span>
+            )}
+            {afastamento && (
+              <span className="chip bg-destructive font-bold text-destructive-foreground">
+                ⚠️ {afastamento.label}
+              </span>
             )}
             {isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}
             {isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}
@@ -291,7 +332,15 @@ function Ficha() {
         <div className="space-y-4">
           <LembretesPaciente patient={p} gest={gest} />
 
-          <ResumoClinicoCard p={p} gest={gest} listaVac={listaVac} onAbrirRegistro={(t) => { setTab(t); setModo("registrar"); }} />
+          <ResumoClinicoCard
+            p={p}
+            gest={gest}
+            listaVac={listaVac}
+            onAbrirRegistro={(t) => {
+              setTab(t);
+              setModo("registrar");
+            }}
+          />
 
           <PatientCharts consultas={cs} />
 

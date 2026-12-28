@@ -519,6 +519,222 @@ export function useAcs() {
     () => serverState,
   );
 }
+/** Detecta afastamento prolongado (> 2 anos sem consulta) ou paciente que nunca consultou. */
+export function afastamentoConsultaStatus(
+  s: State,
+  p: Patient,
+): { tipo: "nunca" | "longo"; label: string; detalhe: string; ultima?: string | undefined; dias?: number | undefined } | null {
+  const regs = s.consultas
+    .filter((c) => c.patientId === p.id && c.status === "realizada" && (c.profissional === "medico" || c.profissional === "enfermeiro"))
+    .map((c) => c.data);
+  if (p.ultimaConsulta) regs.push(p.ultimaConsulta);
+  const ultima = regs.sort().at(-1);
+
+  if (isChild024(p)) {
+    if (!ultima) {
+      return {
+        tipo: "nunca",
+        label: "Nunca consultou",
+        detalhe: "Criança 0–24m sem nenhuma consulta médica/enfermagem registrada.",
+      };
+    }
+    return null;
+  }
+
+  if (p.grupos.includes("gestante") || p.grupos.includes("puerpera")) {
+    return null;
+  }
+
+  if (!ultima) {
+    return {
+      tipo: "nunca",
+      label: "Nunca consultou",
+      detalhe: "Paciente sem nenhuma consulta médica ou de enfermagem registrada no posto.",
+    };
+  }
+
+  const dias = diffDays(todayISO(), ultima);
+  if (dias > 730) {
+    const anos = Math.floor(dias / 365);
+    return {
+      tipo: "longo",
+      ultima,
+      dias,
+      label: "+2 anos sem consulta",
+      detalhe: `Última consulta em ${fmtDate(ultima)} (há mais de ${anos} anos). Priorizar busca ativa.`,
+    };
+  }
+
+  return null;
+}
+
+export type PecImportPayload = {
+  existingId?: string | undefined;
+  nome: string;
+  nascimento: string;
+  sexo?: "masculino" | "feminino" | undefined;
+  cpf: string;
+  sus?: string | undefined;
+  contato?: string | undefined;
+  endereco?: string | undefined;
+  microarea?: string | undefined;
+  grupoImportado: GroupKey;
+  dum?: string | undefined;
+  dpp?: string | undefined;
+  usarDumDpp: boolean;
+  captacaoPrecoce?: boolean | undefined;
+  examesGestante?: Record<string, boolean> | undefined;
+  vacinas: Record<string, string>;
+  ultimaConsulta?: string | undefined;
+  ultimoPeso?: string | undefined;
+  ultimaAltura?: string | undefined;
+  ultimaPa?: string | undefined;
+  dataSinais?: string | undefined;
+  notaExtra?: string | undefined;
+};
+
+/** Importa ou mescla pacientes do CSV do PEC (cruzando por CPF/CNS sem duplicar). */
+export function importarPacientesPec(
+  itens: PecImportPayload[],
+  opts: { criarConsultaSinais: boolean; salvarNotasExtras: boolean },
+): { novos: number; atualizados: number } {
+  let novos = 0;
+  let atualizados = 0;
+
+  update((s) => {
+    const patients = [...s.patients];
+    const consultas = [...s.consultas];
+
+    for (const item of itens) {
+      const cpfDig = onlyDigits(item.cpf);
+      const susDig = onlyDigits(item.sus);
+      const idx = patients.findIndex(
+        (x) =>
+          (item.existingId && x.id === item.existingId) ||
+          (cpfDig.length === 11 && onlyDigits(x.cpf) === cpfDig) ||
+          (susDig.length >= 10 && onlyDigits(x.sus) === susDig),
+      );
+
+      let patientId: string;
+
+      if (idx >= 0) {
+        const cur = patients[idx];
+        patientId = cur.id;
+        atualizados++;
+
+        const mergedGroups = normalizedGroups({
+          nascimento: item.nascimento || cur.nascimento,
+          sexo: item.sexo ?? cur.sexo,
+          grupos: [...cur.grupos, item.grupoImportado],
+        });
+
+        const mergedVacinas = { ...cur.vacinas, ...item.vacinas };
+        const ultima =
+          item.ultimaConsulta && (!cur.ultimaConsulta || item.ultimaConsulta > cur.ultimaConsulta)
+            ? item.ultimaConsulta
+            : cur.ultimaConsulta;
+
+        let gestante = cur.gestante;
+        if (mergedGroups.includes("gestante")) {
+          gestante = {
+            ...cur.gestante,
+            ...(item.usarDumDpp && item.dum ? { dum: item.dum } : {}),
+            ...(item.usarDumDpp && item.dpp ? { dpp: item.dpp } : {}),
+            ...(item.captacaoPrecoce !== undefined ? { captacaoPrecoce: item.captacaoPrecoce } : {}),
+            exames: { ...(cur.gestante?.exames ?? {}), ...(item.examesGestante ?? {}) },
+          };
+        }
+
+        let condicoes = cur.condicoes;
+        if (opts.salvarNotasExtras && item.notaExtra && !(cur.condicoes ?? "").includes(item.notaExtra)) {
+          condicoes = cur.condicoes ? `${cur.condicoes}\n${item.notaExtra}` : item.notaExtra;
+        }
+
+        patients[idx] = {
+          ...cur,
+          nome: item.nome || cur.nome,
+          nascimento: item.nascimento || cur.nascimento,
+          sexo: item.sexo ?? cur.sexo,
+          cpf: item.cpf || cur.cpf,
+          sus: item.sus || cur.sus,
+          contato: item.contato || cur.contato,
+          endereco: item.endereco || cur.endereco,
+          microarea: item.microarea || cur.microarea,
+          grupos: mergedGroups,
+          vacinas: mergedVacinas,
+          ultimaConsulta: ultima,
+          gestante,
+          condicoes,
+          saida: undefined,
+        };
+      } else {
+        patientId = uid();
+        novos++;
+
+        const grupos = normalizedGroups({
+          nascimento: item.nascimento,
+          sexo: item.sexo,
+          grupos: [item.grupoImportado],
+        });
+
+        patients.push({
+          id: patientId,
+          nome: item.nome,
+          nascimento: item.nascimento,
+          sexo: item.sexo,
+          cpf: item.cpf,
+          sus: item.sus,
+          contato: item.contato,
+          endereco: item.endereco,
+          microarea: item.microarea,
+          grupos,
+          vacinas: { ...item.vacinas },
+          ultimaConsulta: item.ultimaConsulta,
+          gestante: grupos.includes("gestante")
+            ? {
+                dum: item.usarDumDpp ? item.dum : undefined,
+                dpp: item.usarDumDpp ? item.dpp : undefined,
+                captacaoPrecoce: item.captacaoPrecoce,
+                exames: item.examesGestante,
+              }
+            : undefined,
+          condicoes: opts.salvarNotasExtras ? item.notaExtra : undefined,
+        });
+      }
+
+      if (
+        opts.criarConsultaSinais &&
+        item.dataSinais &&
+        (item.ultimaPa || item.ultimoPeso || item.ultimaAltura)
+      ) {
+        const jaExiste = consultas.some(
+          (c) =>
+            c.patientId === patientId &&
+            c.data === item.dataSinais &&
+            c.pa === item.ultimaPa &&
+            c.peso === item.ultimoPeso,
+        );
+        if (!jaExiste) {
+          consultas.push({
+            id: uid(),
+            patientId,
+            data: item.dataSinais,
+            profissional: "enfermeiro",
+            status: "realizada",
+            pa: item.ultimaPa,
+            peso: item.ultimoPeso,
+            altura: item.ultimaAltura,
+            observacao: "Última medição importada do PEC.",
+          });
+        }
+      }
+    }
+
+    return { ...s, patients, consultas };
+  });
+
+  return { novos, atualizados };
+}
 
 export type Alerta = { id: string; nivel: "critico" | "aviso"; titulo: string; detalhe: string; patientId?: string | undefined };
 export function computeAlerts(s: State): Alerta[] {
@@ -526,6 +742,16 @@ export function computeAlerts(s: State): Alerta[] {
   const today = todayISO();
   for (const p of ativos(s)) {
     const cs = s.consultas.filter((c) => c.patientId === p.id);
+    const af = afastamentoConsultaStatus(s, p);
+    if (af) {
+      out.push({
+        id: "af" + p.id,
+        nivel: "critico",
+        titulo: `${af.label} — ${p.nome.split(" ")[0]}`,
+        detalhe: af.detalhe,
+        patientId: p.id,
+      });
+    }
     if (isChild024(p)) {
       const acompanhamento = consultaStats(s, p);
       if (acompanhamento.clinicasMes === 0)
@@ -563,7 +789,7 @@ export function computeAlerts(s: State): Alerta[] {
     if (pu && pu.status !== "concluida" && pu.restam <= 7)
       out.push({ id: "pu" + p.id, nivel: "critico", titulo: pu.status === "atraso" ? `Consulta puerperal vencida — ${p.nome.split(" ")[0]}` : `Consulta puerperal vence em ${pu.restam} dia(s) — ${p.nome.split(" ")[0]}`, detalhe: `Prazo de 30 dias: ${fmtDate(pu.limite)} (mãe e recém-nascido)`, patientId: p.id });
     const per = periodicaStatus(s, p);
-    if (per && per.nivel !== "verde")
+    if (per && per.nivel !== "verde" && !af)
       out.push({ id: "pe" + p.id, nivel: per.nivel === "vermelho" ? "critico" : "aviso", titulo: per.nivel === "vermelho" ? `Consulta periódica vencida — ${p.nome.split(" ")[0]}` : `Consulta periódica vence em ${per.restam} dias — ${p.nome.split(" ")[0]}`, detalhe: per.ultima ? `Última: ${fmtDate(per.ultima)} · prazo ${per.prazo === 180 ? "6 meses" : "1 ano"}` : "Sem consulta registrada", patientId: p.id });
     const falta = cs.filter((c) => c.status === "falta").sort((a, b) => b.data.localeCompare(a.data))[0];
     if (falta && sameMonth(falta.data))

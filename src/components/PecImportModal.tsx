@@ -86,11 +86,11 @@ export function PecImportModal({
           <div className="rounded-xl border border-dashed border-primary/40 bg-info-soft/30 p-4 text-sm">
             <p className="font-semibold">
               Selecione o arquivo <code>.csv</code> exportado do Acompanhamento de Condições de Saúde do e-SUS PEC
-              (Gestação e puerpério, Desenvolvimento infantil, Hipertensão ou Diabetes).
+              (Gestação e puerpério, Desenvolvimento infantil, Pessoa idosa, Hipertensão ou Diabetes).
             </p>
             <p className="mt-1 text-xs text-muted-foreground">
               O processamento é 100% local no aparelho. Pacientes já cadastrados (mesmo CPF ou CNS) são mesclados sem
-              duplicar.
+              duplicar, preservando e somando os grupos.
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               <button type="button" onClick={() => inputRef.current?.click()} className="btn-primary">
@@ -117,7 +117,9 @@ export function PecImportModal({
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 p-3 text-xs">
                 <div>
                   <span className="font-bold">Lista detectada:</span> {listaTematica}{" "}
-                  {grupoPrincipal && <span className="chip ml-1 bg-primary text-primary-foreground">{groupLabel(grupoPrincipal)}</span>}
+                  {grupoPrincipal && (
+                    <span className="chip ml-1 bg-primary text-primary-foreground">{groupLabel(grupoPrincipal)}</span>
+                  )}
                 </div>
                 <div className="font-semibold text-muted-foreground">
                   {rows.length} encontrado(s) · {qtdNovos} novo(s) · {qtdMesclar} para mesclar
@@ -145,13 +147,16 @@ export function PecImportModal({
                     onChange={(e) => setSalvarNotasExtras(e.target.checked)}
                   />
                   <span>
-                    <strong>Extras clínicos:</strong> incluir HbA1c, avaliação dos pés e risco gestacional nas condições
+                    <strong>Extras clínicos:</strong> incluir IVCF-20, HbA1c, avaliação dos pés e risco gestacional nas
+                    condições
                   </span>
                 </label>
               </div>
 
               <div className="flex items-center justify-between">
-                <span className="text-sm font-bold">Revisão antes de confirmar ({selecionados.length}/{rows.length})</span>
+                <span className="text-sm font-bold">
+                  Revisão antes de confirmar ({selecionados.length}/{rows.length})
+                </span>
                 <button
                   type="button"
                   className="text-xs font-semibold text-primary"
@@ -222,6 +227,10 @@ export function PecImportModal({
                             {r.ultimaPa && <span className="chip">PA {formatPaDisplay(r.ultimaPa)}</span>}
                             {r.ultimoPeso && <span className="chip">Peso {r.ultimoPeso} kg</span>}
                           </div>
+
+                          {r.notaExtra && (
+                            <div className="text-[11px] font-medium text-muted-foreground">{r.notaExtra}</div>
+                          )}
 
                           {r.selecionado && (
                             <div className="grid gap-2 border-t pt-2 sm:grid-cols-3">

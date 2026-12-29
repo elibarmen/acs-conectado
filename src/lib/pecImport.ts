@@ -195,6 +195,7 @@ function detectGrupoFromTema(tema: string, headerKeys: Set<string>): GroupKey {
   const n = normKey(tema);
   if (n.includes("gestacao") || n.includes("puerperio") || headerKeys.has("dum")) return "gestante";
   if (n.includes("infantil") || headerKeys.has("poliomielite")) return "crianca";
+  if (n.includes("idosa") || n.includes("idoso") || headerKeys.has("ivcf 20 indice")) return "idoso";
   if (n.includes("hipertensao")) return "hipertenso";
   if (n.includes("diabetes") || headerKeys.has("hemoglobina glicada")) return "diabetico";
   return "geral";
@@ -319,7 +320,13 @@ export function parsePecCsv(text: string, existingPatients: Patient[]): PecParse
       Object.assign(vacinas, parseVacinasInfantis(get));
     }
 
+    if (grupoPrincipal === "idoso") {
+      const infData = extractFirstDate(get("influenza ultimos 12 meses"));
+      if (infData) vacinas["influenza"] = infData;
+    }
+
     const ultimaConsulta =
+      parsePecDate(get("data da ultima consulta medica ou de enfermagem")) ??
       parsePecDate(get("data da ultima consulta")) ??
       parsePecDate(get("ultima consulta de pre natal")) ??
       parsePecDate(get("data da primeira consulta presencial"));
@@ -346,6 +353,17 @@ export function parsePecCsv(text: string, existingPatients: Patient[]): PecParse
     const risco = cleanVal(get("risco gestacional"));
     if (risco && normKey(risco) !== "habitual") {
       extras.push(`Risco gestacional: ${risco}`);
+    }
+    const ivcfIndice = cleanVal(get("ivcf 20 indice"));
+    if (ivcfIndice && normKey(ivcfIndice) !== "sem registro") {
+      const ivcfPts = cleanVal(get("ivcf 20 pontuacao"));
+      const ivcfData = parsePecDate(get("ivcf 20 data do registro"));
+      const ivcfDims = cleanVal(get("ivcf 20 dimensoes alteradas"));
+      extras.push(
+        `IVCF-20: ${ivcfIndice}${ivcfPts ? ` (${ivcfPts} pts)` : ""}${
+          ivcfData ? ` em ${ivcfData.split("-").reverse().join("/")}` : ""
+        }${ivcfDims && normKey(ivcfIndice) !== "baixo" ? ` — ${ivcfDims}` : ""}`,
+      );
     }
 
     rows.push({

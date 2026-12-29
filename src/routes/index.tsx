@@ -5,14 +5,23 @@ import {
   AlertCircle,
   CheckCircle2,
   Circle,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
+  ClipboardList,
+  Clock,
   Download,
+  Eye,
+  EyeOff,
+  Plus,
+  RotateCcw,
   Upload,
   Trash2,
   Database,
 } from "lucide-react";
 import { AcsHeader } from "@/components/AcsHeader";
 import {
+  ALERT_CATEGORIES,
   allCategories,
   ativos,
   computeAlerts,
@@ -20,12 +29,21 @@ import {
   fmtDate,
   hasGroup,
   importarBackupJson,
+  isAlertaOculto,
   isChild024,
   limparDadosExemplo,
+  ocultarAlerta,
+  ocultarGrupoAlertas,
+  restaurarAlerta,
+  restaurarGrupoAlertas,
+  restaurarTodosAlertas,
   temDadosExemplo,
   todayISO,
+  uid,
   update,
   useAcs,
+  type AlertCategory,
+  type Alerta,
 } from "@/lib/acs";
 
 export const Route = createFileRoute("/")({
@@ -44,12 +62,80 @@ export const Route = createFileRoute("/")({
 
 function Dashboard() {
   const s = useAcs();
-  const alerts = computeAlerts(s);
-  const pend = s.tarefas.filter((t) => !t.done).sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9"));
   const today = todayISO();
+
+  const allAlerts = computeAlerts(s);
+  const visibleAlerts = allAlerts.filter((a) => !isAlertaOculto(s, a));
+  const hiddenAlerts = allAlerts.filter((a) => isAlertaOculto(s, a));
+  const gruposOcultos = s.gruposAlertasOcultos ?? [];
+
+  const pend = s.tarefas
+    .filter((t) => !t.done)
+    .sort((a, b) => (a.prazo ?? "9").localeCompare(b.prazo ?? "9"));
+  const vencidas = pend.filter((t) => t.prazo && t.prazo < today);
+  const paraHoje = pend.filter((t) => t.prazo === today);
+
+  // Estados da seção Tarefas de campo (criação rápida)
+  const [novaTarefaOpen, setNovaTarefaOpen] = useState(false);
+  const [tTitulo, setTTitulo] = useState("");
+  const [tPrazo, setTPrazo] = useState(today);
+  const [tHora, setTHora] = useState("");
+  const [tPatientId, setTPatientId] = useState("");
+  const [verTodasTarefas, setVerTodasTarefas] = useState(false);
+
+  // Estados da Central de alertas
+  const [filtroCat, setFiltroCat] = useState<AlertCategory | "todos">("todos");
+  const [gruposRecolhidos, setGruposRecolhidos] = useState<Record<string, boolean>>({});
+  const [gruposExpandidosLimite, setGruposExpandidosLimite] = useState<Record<string, boolean>>({});
+  const [verOcultos, setVerOcultos] = useState(false);
+
+  // Backup / feedback
   const [feedback, setFeedback] = useState<{ ok: boolean; texto: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const possuiExemplo = temDadosExemplo(s);
+
+  const listaAtivos = ativos(s).sort((a, b) => a.nome.localeCompare(b.nome));
+
+  function salvarNovaTarefa() {
+    if (!tTitulo.trim()) return;
+    update((st) => ({
+      ...st,
+      tarefas: [
+        ...st.tarefas,
+        {
+          id: uid(),
+          titulo: tTitulo.trim(),
+          patientId: tPatientId || undefined,
+          prazo: tPrazo || undefined,
+          hora: tHora || undefined,
+          done: false,
+        },
+      ],
+    }));
+    setTTitulo("");
+    setTPrazo(today);
+    setTHora("");
+    setTPatientId("");
+    setNovaTarefaOpen(false);
+  }
+
+  function transformarEmTarefa(a: Alerta) {
+    update((st) => ({
+      ...st,
+      tarefas: [
+        ...st.tarefas,
+        {
+          id: uid(),
+          titulo: a.titulo,
+          patientId: a.patientId,
+          prazo: today,
+          done: false,
+        },
+      ],
+      alertasOcultos: [...new Set([...(st.alertasOcultos ?? []), a.id])],
+    }));
+    setFeedback({ ok: true, texto: `Adicionado às Tarefas de campo e ocultado da central: "${a.titulo}".` });
+  }
 
   async function onImportarBackup(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -79,22 +165,512 @@ function Dashboard() {
     setFeedback({ ok: true, texto: "Pacientes de exemplo removidos com sucesso." });
   }
 
+  const categoriasComVisiveis = ALERT_CATEGORIES.map((cat) => ({
+    ...cat,
+    itens: visibleAlerts.filter((a) => a.categoria === cat.key),
+  })).filter((g) => g.itens.length > 0);
+
+  const gruposExibidos =
+    filtroCat === "todos"
+      ? categoriasComVisiveis
+      : categoriasComVisiveis.filter((g) => g.key === filtroCat);
+
+  const tarefasMostradas = verTodasTarefas ? pend : pend.slice(0, 8);
+
   return (
     <div className="space-y-6">
-      <AcsHeader resumo={`${ativos(s).length} pacientes · ${alerts.length} alertas · ${pend.length} tarefas pendentes`} />
+      <AcsHeader
+        resumo={`${listaAtivos.length} pacientes · ${pend.length} tarefas urgentes · ${visibleAlerts.length} alertas ativos`}
+      />
 
+      {feedback && (
+        <div
+          className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${
+            feedback.ok
+              ? "border-success/40 bg-success-soft text-success"
+              : "border-destructive/40 bg-danger-soft text-destructive"
+          }`}
+        >
+          <span>{feedback.texto}</span>
+          <button type="button" onClick={() => setFeedback(null)} className="underline">
+            Fechar
+          </button>
+        </div>
+      )}
+
+      {/* 1. DESTAQUE PRINCIPAL: TAREFAS DE CAMPO */}
+      <section className="rounded-2xl border-2 border-primary/40 bg-card p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-primary text-primary-foreground">
+              <ClipboardList className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold leading-tight sm:text-xl">Tarefas de campo</h2>
+              <p className="text-xs text-muted-foreground">
+                Demandas prioritárias para resolver as pendências da microárea
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNovaTarefaOpen((v) => !v)}
+              className="btn-primary min-h-9 px-3 text-xs"
+            >
+              <Plus className="h-4 w-4" /> Nova tarefa
+            </button>
+            <Link to="/tarefas" className="btn-outline min-h-9 px-3 text-xs">
+              Gerenciar todas
+            </Link>
+          </div>
+        </div>
+
+        {/* Resumo rápido de urgência */}
+        <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
+          <span className="rounded-full bg-primary/10 px-3 py-1 text-primary">
+            {pend.length} pendente{pend.length === 1 ? "" : "s"}
+          </span>
+          {vencidas.length > 0 && (
+            <span className="rounded-full bg-danger-soft px-3 py-1 text-destructive">
+              {vencidas.length} vencida{vencidas.length === 1 ? "" : "s"}
+            </span>
+          )}
+          {paraHoje.length > 0 && (
+            <span className="rounded-full bg-warning-soft px-3 py-1 text-warning">
+              {paraHoje.length} para hoje
+            </span>
+          )}
+        </div>
+
+        {novaTarefaOpen && (
+          <div className="mt-4 space-y-3 rounded-xl border bg-muted/40 p-3">
+            <div>
+              <label className="label">Descrição da demanda *</label>
+              <input
+                className="input bg-card"
+                value={tTitulo}
+                maxLength={160}
+                placeholder="Ex: Confirmar consulta da criança / Levar receita / Busca ativa"
+                onChange={(e) => setTTitulo(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="label">Paciente (opcional)</label>
+                <select
+                  className="input bg-card"
+                  value={tPatientId}
+                  onChange={(e) => setTPatientId(e.target.value)}
+                >
+                  <option value="">Sem vínculo</option>
+                  {listaAtivos.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nome}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="label">Prazo</label>
+                <input
+                  type="date"
+                  className="input bg-card"
+                  value={tPrazo}
+                  onChange={(e) => setTPrazo(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label">Hora (opcional)</label>
+                <input
+                  type="time"
+                  className="input bg-card"
+                  value={tHora}
+                  onChange={(e) => setTHora(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={!tTitulo.trim()}
+                onClick={salvarNovaTarefa}
+                className="btn-primary flex-1"
+              >
+                Salvar tarefa
+              </button>
+              <button type="button" onClick={() => setNovaTarefaOpen(false)} className="btn-outline">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="mt-4 space-y-2">
+          {pend.length === 0 && (
+            <div className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
+              Nenhuma tarefa pendente no momento. Use <strong>+ Nova tarefa</strong> ou clique em{" "}
+              <strong>Virar tarefa</strong> em qualquer item da Central de alertas.
+            </div>
+          )}
+
+          {tarefasMostradas.map((t) => {
+            const late = Boolean(t.prazo && t.prazo < today);
+            const isToday = t.prazo === today;
+            const p = s.patients.find((x) => x.id === t.patientId);
+            return (
+              <div
+                key={t.id}
+                className={`flex items-start gap-3 rounded-xl border border-l-4 p-3 transition ${
+                  late
+                    ? "border-destructive/30 border-l-destructive bg-danger-soft/30"
+                    : isToday
+                      ? "border-primary/30 border-l-primary bg-info-soft/30"
+                      : "border-border border-l-muted-foreground/40 bg-card"
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-label="Concluir tarefa"
+                  onClick={() =>
+                    update((st) => ({
+                      ...st,
+                      tarefas: st.tarefas.map((x) => (x.id === t.id ? { ...x, done: true } : x)),
+                    }))
+                  }
+                  className="mt-0.5 shrink-0 text-muted-foreground hover:text-success"
+                >
+                  <Circle className="h-5 w-5" />
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold leading-snug">{t.titulo}</div>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                    <span
+                      className={`inline-flex items-center gap-1 font-semibold ${
+                        late ? "text-destructive" : isToday ? "text-primary" : "text-muted-foreground"
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      {t.prazo ? fmtDate(t.prazo) : "Sem prazo"}
+                      {t.hora ? ` · ${t.hora}` : ""}
+                      {late ? " (vencida)" : isToday ? " (hoje)" : ""}
+                    </span>
+                    {p && (
+                      <Link
+                        to="/pacientes/$id"
+                        params={{ id: p.id }}
+                        className="inline-flex items-center gap-0.5 font-semibold text-primary underline-offset-2 hover:underline"
+                      >
+                        · {p.nome}
+                        <ChevronRight className="h-3.5 w-3.5" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1">
+            <CheckCircle2 className="h-3.5 w-3.5" /> Toque no círculo para marcar como concluída
+          </span>
+          {pend.length > 8 && (
+            <button
+              type="button"
+              onClick={() => setVerTodasTarefas((v) => !v)}
+              className="font-bold text-primary"
+            >
+              {verTodasTarefas ? "Mostrar menos" : `Ver todas as ${pend.length} tarefas`}
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* 2. CENTRAL DE ALERTAS REFORMULADA */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-bold">
+              Central de alertas{" "}
+              <span className="text-sm font-semibold text-muted-foreground">
+                ({visibleAlerts.length} ativo{visibleAlerts.length === 1 ? "" : "s"})
+              </span>
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Agrupados por prioridade. Oculte alertas resolvidos/agendados ou transforme em tarefa de campo.
+            </p>
+          </div>
+
+          {(hiddenAlerts.length > 0 || gruposOcultos.length > 0) && (
+            <button
+              type="button"
+              onClick={() => setVerOcultos((v) => !v)}
+              className="btn-outline min-h-9 px-3 text-xs"
+            >
+              <Eye className="h-4 w-4" />
+              {verOcultos ? "Fechar ocultos" : `Ocultos (${hiddenAlerts.length})`}
+            </button>
+          )}
+        </div>
+
+        {/* Filtros por grupo */}
+        {categoriasComVisiveis.length > 1 && (
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setFiltroCat("todos")}
+              className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                filtroCat === "todos"
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "bg-card text-muted-foreground hover:border-primary/50"
+              }`}
+            >
+              Todos ({visibleAlerts.length})
+            </button>
+            {categoriasComVisiveis.map((cat) => (
+              <button
+                key={cat.key}
+                type="button"
+                onClick={() => setFiltroCat(cat.key)}
+                className={`rounded-full border px-3 py-1 text-xs font-bold transition ${
+                  filtroCat === cat.key
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "bg-card text-muted-foreground hover:border-primary/50"
+                }`}
+              >
+                {cat.short} ({cat.itens.length})
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Painel de alertas/grupos ocultos */}
+        {verOcultos && (hiddenAlerts.length > 0 || gruposOcultos.length > 0) && (
+          <div className="space-y-3 rounded-2xl border border-dashed bg-muted/40 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wide text-muted-foreground">
+                Alertas e grupos ocultos
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  restaurarTodosAlertas();
+                  setVerOcultos(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-card px-2.5 py-1 text-xs font-bold text-primary shadow-sm hover:bg-muted"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Restaurar tudo
+              </button>
+            </div>
+
+            {gruposOcultos.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-muted-foreground">Grupos inteiros silenciados:</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {gruposOcultos.map((catKey) => {
+                    const info = ALERT_CATEGORIES.find((c) => c.key === catKey);
+                    const qtd = allAlerts.filter((a) => a.categoria === catKey).length;
+                    return (
+                      <button
+                        key={catKey}
+                        type="button"
+                        onClick={() => restaurarGrupoAlertas(catKey)}
+                        className="inline-flex items-center gap-1.5 rounded-full border bg-card px-3 py-1 text-xs font-semibold hover:border-primary"
+                      >
+                        <Eye className="h-3.5 w-3.5 text-primary" />
+                        Reexibir {info?.short ?? catKey} ({qtd})
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {hiddenAlerts.filter((a) => !gruposOcultos.includes(a.categoria)).length > 0 && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-muted-foreground">Alertas ocultados individualmente:</div>
+                <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {hiddenAlerts
+                    .filter((a) => !gruposOcultos.includes(a.categoria))
+                    .map((a) => (
+                      <div
+                        key={a.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border bg-card px-3 py-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold">{a.titulo}</div>
+                          <div className="truncate text-[11px] text-muted-foreground">{a.detalhe}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => restaurarAlerta(a.id)}
+                          className="shrink-0 rounded-lg border px-2 py-1 font-bold text-primary hover:bg-muted"
+                        >
+                          Restaurar
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Lista limpa agrupada */}
+        {gruposExibidos.length === 0 ? (
+          <div className="card text-sm text-muted-foreground">
+            {allAlerts.length === 0
+              ? "Nenhum alerta ativo. Metas em dia!"
+              : "Todos os alertas atuais estão ocultos. Clique em Ocultos acima se quiser revisá-los."}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {gruposExibidos.map((grupo) => {
+              const recolhido = Boolean(gruposRecolhidos[grupo.key]);
+              const expandido = Boolean(gruposExpandidosLimite[grupo.key]);
+              const criticosCount = grupo.itens.filter((i) => i.nivel === "critico").length;
+              const visiveisNoGrupo = expandido ? grupo.itens : grupo.itens.slice(0, 5);
+
+              return (
+                <div key={grupo.key} className="overflow-hidden rounded-2xl border bg-card">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3.5 py-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setGruposRecolhidos((prev) => ({ ...prev, [grupo.key]: !prev[grupo.key] }))
+                      }
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      {recolhido ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      ) : (
+                        <ChevronUp className="h-4 w-4 shrink-0 text-muted-foreground" />
+                      )}
+                      <span className="truncate text-sm font-bold">{grupo.label}</span>
+                      <span className="rounded-full bg-card px-2 py-0.5 text-xs font-bold text-foreground shadow-sm">
+                        {grupo.itens.length}
+                      </span>
+                      {criticosCount > 0 && (
+                        <span className="hidden rounded-full bg-danger-soft px-2 py-0.5 text-[11px] font-bold text-destructive sm:inline">
+                          {criticosCount} crítico{criticosCount > 1 ? "s" : ""}
+                        </span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      title="Ocultar todo este grupo da central"
+                      onClick={() => {
+                        ocultarGrupoAlertas(grupo.key);
+                        if (filtroCat === grupo.key) setFiltroCat("todos");
+                      }}
+                      className="inline-flex items-center gap-1 rounded-lg border bg-card px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+                    >
+                      <EyeOff className="h-3.5 w-3.5" /> Ocultar grupo
+                    </button>
+                  </div>
+
+                  {!recolhido && (
+                    <div className="divide-y">
+                      {visiveisNoGrupo.map((a) => {
+                        const crit = a.nivel === "critico";
+                        return (
+                          <div
+                            key={a.id}
+                            className={`flex items-center gap-2.5 border-l-4 px-3.5 py-2.5 transition hover:bg-muted/30 ${
+                              crit ? "border-l-destructive" : "border-l-warning"
+                            }`}
+                          >
+                            {crit ? (
+                              <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" />
+                            ) : (
+                              <AlertCircle className="h-4 w-4 shrink-0 text-warning" />
+                            )}
+
+                            {a.patientId ? (
+                              <Link
+                                to="/pacientes/$id"
+                                params={{ id: a.patientId }}
+                                className="min-w-0 flex-1"
+                              >
+                                <div className="truncate text-sm font-semibold hover:text-primary">
+                                  {a.titulo}
+                                </div>
+                                <div className="truncate text-xs text-muted-foreground">{a.detalhe}</div>
+                              </Link>
+                            ) : (
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-sm font-semibold">{a.titulo}</div>
+                                <div className="truncate text-xs text-muted-foreground">{a.detalhe}</div>
+                              </div>
+                            )}
+
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                title="Mover para Tarefas de campo"
+                                onClick={() => transformarEmTarefa(a)}
+                                className="inline-flex items-center gap-1 rounded-lg border bg-card px-2 py-1 text-[11px] font-bold text-primary hover:border-primary hover:bg-info-soft/40"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                                <span className="hidden sm:inline">Tarefa</span>
+                              </button>
+                              <button
+                                type="button"
+                                title="Ocultar este alerta"
+                                aria-label="Ocultar alerta"
+                                onClick={() => ocultarAlerta(a.id)}
+                                className="rounded-lg border bg-card p-1.5 text-muted-foreground hover:border-destructive/40 hover:text-destructive"
+                              >
+                                <EyeOff className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {grupo.itens.length > 5 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setGruposExpandidosLimite((prev) => ({
+                              ...prev,
+                              [grupo.key]: !prev[grupo.key],
+                            }))
+                          }
+                          className="w-full py-2 text-center text-xs font-bold text-primary hover:bg-muted/40"
+                        >
+                          {expandido
+                            ? "Mostrar menos"
+                            : `Mostrar mais ${grupo.itens.length - 5} alerta(s) deste grupo`}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 3. PACIENTES POR CATEGORIA */}
       <section>
         <h2 className="mb-3 text-lg font-bold">Pacientes por categoria</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
           {allCategories(s).map((g) => (
             <Link key={g.key} to="/pacientes" search={{ cat: g.key }} className="card p-3 transition hover:border-primary">
               <div className="font-display text-2xl font-bold text-primary">
-                {ativos(s).filter((p) => hasGroup(p, g.key)).length}
+                {listaAtivos.filter((p) => hasGroup(p, g.key)).length}
               </div>
               <div className="text-xs font-semibold text-muted-foreground">{g.label}</div>
               {g.key === "crianca" && (
                 <div className="mt-2 border-t pt-2 text-xs font-bold text-secondary">
-                  {ativos(s).filter(isChild024).length} de 0 a 24 meses
+                  {listaAtivos.filter(isChild024).length} de 0 a 24 meses
                 </div>
               )}
             </Link>
@@ -102,85 +678,7 @@ function Dashboard() {
         </div>
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section>
-          <h2 className="mb-3 text-lg font-bold">Central de alertas</h2>
-          <div className="space-y-2">
-            {alerts.length === 0 && <div className="card text-sm text-muted-foreground">Nenhum alerta. Metas em dia! 🎉</div>}
-            {alerts.map((a) => {
-              const crit = a.nivel === "critico";
-              const body = (
-                <div
-                  className={`flex items-start gap-3 rounded-2xl border p-3 ${
-                    crit ? "border-destructive/30 bg-danger-soft" : "border-warning/30 bg-warning-soft"
-                  }`}
-                >
-                  {crit ? (
-                    <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-                  ) : (
-                    <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold">{a.titulo}</div>
-                    <div className="truncate text-xs text-muted-foreground">{a.detalhe}</div>
-                  </div>
-                  {a.patientId && <ChevronRight className="h-4 w-4 shrink-0 self-center text-muted-foreground" />}
-                </div>
-              );
-              return a.patientId ? (
-                <Link key={a.id} to="/pacientes/$id" params={{ id: a.patientId }} className="block">
-                  {body}
-                </Link>
-              ) : (
-                <div key={a.id}>{body}</div>
-              );
-            })}
-          </div>
-        </section>
-
-        <section>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-lg font-bold">Tarefas de campo</h2>
-            <Link to="/tarefas" className="text-sm font-semibold text-primary">
-              Ver todas
-            </Link>
-          </div>
-          <div className="card divide-y p-0">
-            {pend.length === 0 && <div className="p-4 text-sm text-muted-foreground">Sem pendências.</div>}
-            {pend.slice(0, 6).map((t) => {
-              const late = t.prazo && t.prazo < today;
-              const p = s.patients.find((x) => x.id === t.patientId);
-              return (
-                <button
-                  key={t.id}
-                  onClick={() =>
-                    update((st) => ({
-                      ...st,
-                      tarefas: st.tarefas.map((x) => (x.id === t.id ? { ...x, done: true } : x)),
-                    }))
-                  }
-                  className="flex w-full items-start gap-3 p-3 text-left hover:bg-muted"
-                >
-                  <Circle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-semibold">{t.titulo}</div>
-                    <div className={`text-xs ${late ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
-                      {fmtDate(t.prazo)}
-                      {t.hora ? ` · ${t.hora}` : ""}
-                      {p ? ` · ${p.nome}` : ""}
-                      {late ? " · vencida" : ""}
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Toque para marcar como concluída
-          </p>
-        </section>
-      </div>
-
+      {/* 4. BACKUP E DADOS DO APARELHO */}
       <section className="card space-y-3">
         <div className="flex items-center gap-2">
           <Database className="h-5 w-5 text-primary" />
@@ -217,17 +715,6 @@ function Dashboard() {
             </button>
           )}
         </div>
-        {feedback && (
-          <div
-            className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
-              feedback.ok
-                ? "border-success/40 bg-success-soft text-success"
-                : "border-destructive/40 bg-danger-soft text-destructive"
-            }`}
-          >
-            {feedback.texto}
-          </div>
-        )}
       </section>
     </div>
   );

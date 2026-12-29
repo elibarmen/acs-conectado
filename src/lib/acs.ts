@@ -18,6 +18,23 @@ export const GROUPS: Categoria[] = [
 export const allCategories = (s: State): Categoria[] => [...GROUPS, ...(s.categorias ?? []).map((c) => ({ ...c, custom: true }))];
 export const groupLabel = (k: string) => allCategories(state).find((g) => g.key === k)?.short ?? k;
 
+export type AlertCategory =
+  | "gestacao"
+  | "crianca_consulta"
+  | "crianca_vacina"
+  | "periodica"
+  | "afastamento"
+  | "outros";
+
+export const ALERT_CATEGORIES: { key: AlertCategory; label: string; short: string }[] = [
+  { key: "gestacao", label: "Gestação e Puerpério", short: "Gestação" },
+  { key: "crianca_consulta", label: "Crianças · Consultas mensais", short: "Crianças (consultas)" },
+  { key: "crianca_vacina", label: "Crianças · Vacinas atrasadas", short: "Vacinas" },
+  { key: "periodica", label: "Periódicas (HAS / DM / Idoso)", short: "Periódicas" },
+  { key: "afastamento", label: "Busca ativa (+2 anos / Nunca)", short: "Busca ativa" },
+  { key: "outros", label: "Faltas e Lembretes vencidos", short: "Outros" },
+];
+
 export type Patient = {
   id: string;
   nome: string;
@@ -73,6 +90,8 @@ export type State = {
   categorias?: { key: GroupKey; label: string; short: string }[] | undefined;
   perfil?: PerfilAcs | undefined;
   tema?: string | undefined;
+  alertasOcultos?: string[] | undefined;
+  gruposAlertasOcultos?: AlertCategory[] | undefined;
 };
 
 export const EXAMES_GESTANTE: { id: string; nome: string }[] = [
@@ -460,6 +479,8 @@ export function importarBackupJson(rawText: string): { ok: true; pacientes: numb
       categorias: Array.isArray(d.categorias) ? d.categorias : undefined,
       perfil: d.perfil,
       tema: d.tema,
+      alertasOcultos: Array.isArray(d.alertasOcultos) ? d.alertasOcultos : undefined,
+      gruposAlertasOcultos: Array.isArray(d.gruposAlertasOcultos) ? d.gruposAlertasOcultos : undefined,
     };
     update(() => novoEstado);
     return { ok: true, pacientes: novoEstado.patients.length };
@@ -519,6 +540,7 @@ export function useAcs() {
     () => serverState,
   );
 }
+
 /** Detecta afastamento prolongado (> 2 anos sem consulta) ou paciente que nunca consultou. */
 export function afastamentoConsultaStatus(
   s: State,
@@ -736,17 +758,69 @@ export function importarPacientesPec(
   return { novos, atualizados };
 }
 
-export type Alerta = { id: string; nivel: "critico" | "aviso"; titulo: string; detalhe: string; patientId?: string | undefined };
+export type Alerta = {
+  id: string;
+  nivel: "critico" | "aviso";
+  categoria: AlertCategory;
+  titulo: string;
+  detalhe: string;
+  patientId?: string | undefined;
+};
+
+export function ocultarAlerta(alertId: string) {
+  update((s) => ({
+    ...s,
+    alertasOcultos: [...new Set([...(s.alertasOcultos ?? []), alertId])],
+  }));
+}
+
+export function restaurarAlerta(alertId: string) {
+  update((s) => ({
+    ...s,
+    alertasOcultos: (s.alertasOcultos ?? []).filter((id) => id !== alertId),
+  }));
+}
+
+export function ocultarGrupoAlertas(cat: AlertCategory) {
+  update((s) => ({
+    ...s,
+    gruposAlertasOcultos: [...new Set([...(s.gruposAlertasOcultos ?? []), cat])],
+  }));
+}
+
+export function restaurarGrupoAlertas(cat: AlertCategory) {
+  update((s) => ({
+    ...s,
+    gruposAlertasOcultos: (s.gruposAlertasOcultos ?? []).filter((c) => c !== cat),
+  }));
+}
+
+export function restaurarTodosAlertas() {
+  update((s) => ({
+    ...s,
+    alertasOcultos: [],
+    gruposAlertasOcultos: [],
+  }));
+}
+
+export function isAlertaOculto(s: State, a: Alerta): boolean {
+  if ((s.gruposAlertasOcultos ?? []).includes(a.categoria)) return true;
+  return (s.alertasOcultos ?? []).includes(a.id);
+}
+
 export function computeAlerts(s: State): Alerta[] {
   const out: Alerta[] = [];
   const today = todayISO();
+  const ym = today.slice(0, 7);
+
   for (const p of ativos(s)) {
     const cs = s.consultas.filter((c) => c.patientId === p.id);
     const af = afastamentoConsultaStatus(s, p);
     if (af) {
       out.push({
-        id: "af" + p.id,
+        id: `af_${p.id}_${af.ultima ?? "nunca"}`,
         nivel: "critico",
+        categoria: "afastamento",
         titulo: `${af.label} — ${p.nome.split(" ")[0]}`,
         detalhe: af.detalhe,
         patientId: p.id,
@@ -755,48 +829,126 @@ export function computeAlerts(s: State): Alerta[] {
     if (isChild024(p)) {
       const acompanhamento = consultaStats(s, p);
       if (acompanhamento.clinicasMes === 0)
-        out.push({ id: "m" + p.id, nivel: "critico", titulo: `${p.nome.split(" ")[0]} sem consulta neste mês`, detalhe: `Criança de ${ageLabel(p.nascimento)} — meta: 1 consulta/mês`, patientId: p.id });
+        out.push({
+          id: `m_${p.id}_${ym}`,
+          nivel: "critico",
+          categoria: "crianca_consulta",
+          titulo: `${p.nome.split(" ")[0]} sem consulta neste mês`,
+          detalhe: `Criança de ${ageLabel(p.nascimento)} — meta: 1 consulta/mês`,
+          patientId: p.id,
+        });
       const atrasadas = VACINAS.filter((v) => v.meses <= ageMonths(p.nascimento) && !p.vacinas[v.id]);
       if (atrasadas.length)
-        out.push({ id: "v" + p.id, nivel: "critico", titulo: `${atrasadas.length} vacina(s) atrasada(s) — ${p.nome.split(" ")[0]}`, detalhe: atrasadas.slice(0, 3).map((v) => v.nome).join(", ") + (atrasadas.length > 3 ? "…" : ""), patientId: p.id });
+        out.push({
+          id: `v_${p.id}`,
+          nivel: "critico",
+          categoria: "crianca_vacina",
+          titulo: `${atrasadas.length} vacina(s) atrasada(s) — ${p.nome.split(" ")[0]}`,
+          detalhe: atrasadas.slice(0, 3).map((v) => v.nome).join(", ") + (atrasadas.length > 3 ? "…" : ""),
+          patientId: p.id,
+        });
     }
     if (p.grupos.includes("gestante")) {
       const g = gestStats(s, p);
       const n = p.nome.split(" ")[0];
       if (g.semanas != null && g.semanas >= 40) {
         out.push({
-          id: "g40" + p.id,
+          id: `g40_${p.id}`,
           nivel: "critico",
+          categoria: "gestacao",
           titulo: `Gestação com ${g.semanas} semanas (40+ sem.) — ${n}`,
           detalhe: "Atingiu/passou das 40 semanas! Verificar se o parto ocorreu ou encaminhar avaliação.",
           patientId: p.id,
         });
       }
       if (g.mes < g.metaMes)
-        out.push({ id: "g" + p.id, nivel: "critico", titulo: `Pré-natal: ${g.mes}/${g.metaMes} consulta(s) no mês — ${n}`, detalhe: g.semanas != null && g.semanas >= 30 ? `${g.semanas} semanas — a partir de 30 sem.: 2 consultas/mês` : "Meta: ir ao posto todo mês", patientId: p.id });
+        out.push({
+          id: `g_${p.id}_${ym}`,
+          nivel: "critico",
+          categoria: "gestacao",
+          titulo: `Pré-natal: ${g.mes}/${g.metaMes} consulta(s) no mês — ${n}`,
+          detalhe: g.semanas != null && g.semanas >= 30 ? `${g.semanas} semanas — a partir de 30 sem.: 2 consultas/mês` : "Meta: ir ao posto todo mês",
+          patientId: p.id,
+        });
       if (!g.dentista)
-        out.push({ id: "gd" + p.id, nivel: "aviso", titulo: `Gestante sem consulta odontológica — ${n}`, detalhe: "Meta: mínimo 1 com dentista na gestação", patientId: p.id });
+        out.push({
+          id: `gd_${p.id}`,
+          nivel: "aviso",
+          categoria: "gestacao",
+          titulo: `Gestante sem consulta odontológica — ${n}`,
+          detalhe: "Meta: mínimo 1 com dentista na gestação",
+          patientId: p.id,
+        });
       if (!p.vacinas["g_dtpa"])
-        out.push({ id: "gv" + p.id, nivel: g.semanas != null && g.semanas >= 20 ? "critico" : "aviso", titulo: `dTpa não aplicada — ${n}`, detalhe: "Indicada a partir da 20ª semana", patientId: p.id });
+        out.push({
+          id: `gv_${p.id}`,
+          nivel: g.semanas != null && g.semanas >= 20 ? "critico" : "aviso",
+          categoria: "gestacao",
+          titulo: `dTpa não aplicada — ${n}`,
+          detalhe: "Indicada a partir da 20ª semana",
+          patientId: p.id,
+        });
       if (p.gestante?.captacaoPrecoce === false)
-        out.push({ id: "gc" + p.id, nivel: "aviso", titulo: `Pré-natal não iniciado até a 12ª semana — ${n}`, detalhe: "Captação tardia: reforçar acompanhamento", patientId: p.id });
+        out.push({
+          id: `gc_${p.id}`,
+          nivel: "aviso",
+          categoria: "gestacao",
+          titulo: `Pré-natal não iniciado até a 12ª semana — ${n}`,
+          detalhe: "Captação tardia: reforçar acompanhamento",
+          patientId: p.id,
+        });
       const ig = g.semanas ?? 0;
       const pend = EXAMES_GESTANTE.filter((e) => !p.gestante?.exames?.[e.id] && (e.id.endsWith("3") ? ig >= 28 : true));
       if (pend.length)
-        out.push({ id: "ge" + p.id, nivel: "aviso", titulo: `${pend.length} exame(s) pendente(s) — ${n}`, detalhe: pend.map((e) => e.nome).join(", "), patientId: p.id });
+        out.push({
+          id: `ge_${p.id}`,
+          nivel: "aviso",
+          categoria: "gestacao",
+          titulo: `${pend.length} exame(s) pendente(s) — ${n}`,
+          detalhe: pend.map((e) => e.nome).join(", "),
+          patientId: p.id,
+        });
     }
     const pu = puerperioStatus(p);
     if (pu && pu.status !== "concluida" && pu.restam <= 7)
-      out.push({ id: "pu" + p.id, nivel: "critico", titulo: pu.status === "atraso" ? `Consulta puerperal vencida — ${p.nome.split(" ")[0]}` : `Consulta puerperal vence em ${pu.restam} dia(s) — ${p.nome.split(" ")[0]}`, detalhe: `Prazo de 30 dias: ${fmtDate(pu.limite)} (mãe e recém-nascido)`, patientId: p.id });
+      out.push({
+        id: `pu_${p.id}`,
+        nivel: "critico",
+        categoria: "gestacao",
+        titulo: pu.status === "atraso" ? `Consulta puerperal vencida — ${p.nome.split(" ")[0]}` : `Consulta puerperal vence em ${pu.restam} dia(s) — ${p.nome.split(" ")[0]}`,
+        detalhe: `Prazo de 30 dias: ${fmtDate(pu.limite)} (mãe e recém-nascido)`,
+        patientId: p.id,
+      });
     const per = periodicaStatus(s, p);
     if (per && per.nivel !== "verde" && !af)
-      out.push({ id: "pe" + p.id, nivel: per.nivel === "vermelho" ? "critico" : "aviso", titulo: per.nivel === "vermelho" ? `Consulta periódica vencida — ${p.nome.split(" ")[0]}` : `Consulta periódica vence em ${per.restam} dias — ${p.nome.split(" ")[0]}`, detalhe: per.ultima ? `Última: ${fmtDate(per.ultima)} · prazo ${per.prazo === 180 ? "6 meses" : "1 ano"}` : "Sem consulta registrada", patientId: p.id });
+      out.push({
+        id: `pe_${p.id}_${per.ultima ?? "sem"}`,
+        nivel: per.nivel === "vermelho" ? "critico" : "aviso",
+        categoria: "periodica",
+        titulo: per.nivel === "vermelho" ? `Consulta periódica vencida — ${p.nome.split(" ")[0]}` : `Consulta periódica vence em ${per.restam} dias — ${p.nome.split(" ")[0]}`,
+        detalhe: per.ultima ? `Última: ${fmtDate(per.ultima)} · prazo ${per.prazo === 180 ? "6 meses" : "1 ano"}` : "Sem consulta registrada",
+        patientId: p.id,
+      });
     const falta = cs.filter((c) => c.status === "falta").sort((a, b) => b.data.localeCompare(a.data))[0];
     if (falta && sameMonth(falta.data))
-      out.push({ id: "f" + p.id, nivel: "aviso", titulo: `Falta registrada — ${p.nome.split(" ")[0]}`, detalhe: falta.observacao || "Sem justificativa", patientId: p.id });
+      out.push({
+        id: `f_${p.id}_${ym}`,
+        nivel: "aviso",
+        categoria: "outros",
+        titulo: `Falta registrada — ${p.nome.split(" ")[0]}`,
+        detalhe: falta.observacao || "Sem justificativa",
+        patientId: p.id,
+      });
   }
   for (const t of s.tarefas)
     if (!t.done && t.prazo && t.prazo < today)
-      out.push({ id: "t" + t.id, nivel: "aviso", titulo: "Lembrete vencido", detalhe: t.titulo, patientId: t.patientId });
+      out.push({
+        id: `t_${t.id}`,
+        nivel: "aviso",
+        categoria: "outros",
+        titulo: "Lembrete vencido",
+        detalhe: t.titulo,
+        patientId: t.patientId,
+      });
   return out.sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === "critico" ? -1 : 1));
 }

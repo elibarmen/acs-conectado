@@ -1,8 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import {
+  Activity,
   AlertTriangle,
   AlertCircle,
+  Baby,
+  Bed,
   CheckCircle2,
   Circle,
   ChevronDown,
@@ -13,11 +16,18 @@ import {
   Download,
   Eye,
   EyeOff,
+  Heart,
+  HeartHandshake,
+  HeartPulse,
+  Home,
   Plus,
   RotateCcw,
+  Tag,
   Upload,
   Trash2,
   Database,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
 import { AcsHeader } from "@/components/AcsHeader";
 import {
@@ -60,6 +70,71 @@ export const Route = createFileRoute("/")({
   component: Dashboard,
 });
 
+type CategoryVisual = {
+  icon: LucideIcon;
+  badge: string;
+  bar: string;
+  hoverBorder: string;
+};
+
+const CATEGORY_VISUALS: Record<string, CategoryVisual> = {
+  gestante: {
+    icon: HeartHandshake,
+    badge: "bg-pink-500/10 text-pink-600",
+    bar: "bg-pink-500",
+    hoverBorder: "hover:border-pink-500/50",
+  },
+  puerpera: {
+    icon: Heart,
+    badge: "bg-rose-500/10 text-rose-600",
+    bar: "bg-rose-500",
+    hoverBorder: "hover:border-rose-500/50",
+  },
+  crianca: {
+    icon: Baby,
+    badge: "bg-sky-500/10 text-sky-600",
+    bar: "bg-sky-500",
+    hoverBorder: "hover:border-sky-500/50",
+  },
+  hipertenso: {
+    icon: HeartPulse,
+    badge: "bg-red-500/10 text-red-600",
+    bar: "bg-red-500",
+    hoverBorder: "hover:border-red-500/50",
+  },
+  diabetico: {
+    icon: Activity,
+    badge: "bg-amber-500/10 text-amber-600",
+    bar: "bg-amber-500",
+    hoverBorder: "hover:border-amber-500/50",
+  },
+  idoso: {
+    icon: Users,
+    badge: "bg-violet-500/10 text-violet-600",
+    bar: "bg-violet-500",
+    hoverBorder: "hover:border-violet-500/50",
+  },
+  acamado: {
+    icon: Bed,
+    badge: "bg-orange-500/10 text-orange-600",
+    bar: "bg-orange-500",
+    hoverBorder: "hover:border-orange-500/50",
+  },
+  domiciliado: {
+    icon: Home,
+    badge: "bg-teal-500/10 text-teal-600",
+    bar: "bg-teal-500",
+    hoverBorder: "hover:border-teal-500/50",
+  },
+};
+
+const DEFAULT_VISUAL: CategoryVisual = {
+  icon: Tag,
+  badge: "bg-primary/10 text-primary",
+  bar: "bg-primary",
+  hoverBorder: "hover:border-primary/50",
+};
+
 function Dashboard() {
   const s = useAcs();
   const today = todayISO();
@@ -95,6 +170,8 @@ function Dashboard() {
   const possuiExemplo = temDadosExemplo(s);
 
   const listaAtivos = ativos(s).sort((a, b) => a.nome.localeCompare(b.nome));
+  const totalAtivos = listaAtivos.length;
+  const totalCriancas024 = listaAtivos.filter(isChild024).length;
 
   function salvarNovaTarefa() {
     if (!tTitulo.trim()) return;
@@ -180,7 +257,7 @@ function Dashboard() {
   return (
     <div className="space-y-6">
       <AcsHeader
-        resumo={`${listaAtivos.length} pacientes · ${pend.length} tarefas urgentes · ${visibleAlerts.length} alertas ativos`}
+        resumo={`${totalAtivos} pacientes · ${pend.length} tarefas urgentes · ${visibleAlerts.length} alertas ativos`}
       />
 
       {feedback && (
@@ -198,7 +275,82 @@ function Dashboard() {
         </div>
       )}
 
-      {/* 1. DESTAQUE PRINCIPAL: TAREFAS DE CAMPO */}
+      {/* 1. PACIENTES POR CATEGORIA (NO TOPO, VISUAL RENOVADO) */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold">Pacientes por categoria</h2>
+            <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-bold text-primary">
+              {totalAtivos} ativo{totalAtivos === 1 ? "" : "s"}
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs font-bold">
+            <Link to="/categorias" className="text-muted-foreground hover:text-primary">
+              Categorias
+            </Link>
+            <Link to="/pacientes" className="inline-flex items-center gap-0.5 text-primary hover:underline">
+              Ver todos <ChevronRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {allCategories(s).map((g) => {
+            const qtd = listaAtivos.filter((p) => hasGroup(p, g.key)).length;
+            const pct = totalAtivos > 0 ? Math.round((qtd / totalAtivos) * 100) : 0;
+            const visual = CATEGORY_VISUALS[g.key] ?? DEFAULT_VISUAL;
+            const Icon = visual.icon;
+
+            return (
+              <Link
+                key={g.key}
+                to="/pacientes"
+                search={{ cat: g.key }}
+                className={`group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-card p-3.5 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:shadow-md ${visual.hoverBorder} ${
+                  qtd === 0 ? "opacity-75 hover:opacity-100" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${visual.badge}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+                </div>
+
+                <div className="mt-3">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-display text-3xl font-extrabold tracking-tight text-foreground">
+                      {qtd}
+                    </span>
+                    {totalAtivos > 0 && qtd > 0 && (
+                      <span className="text-[11px] font-semibold text-muted-foreground">{pct}%</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 text-xs font-bold leading-snug text-muted-foreground group-hover:text-foreground">
+                    {g.label}
+                  </div>
+                </div>
+
+                <div className="mt-3 space-y-2">
+                  {g.key === "crianca" && (
+                    <div className="inline-flex items-center rounded-full bg-sky-500/10 px-2 py-0.5 text-[11px] font-bold text-sky-600">
+                      {totalCriancas024} de 0 a 24m
+                    </div>
+                  )}
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                    <div
+                      className={`h-full rounded-full transition-all ${visual.bar}`}
+                      style={{ width: `${qtd > 0 ? Math.max(8, pct) : 0}%` }}
+                    />
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 2. DESTAQUE: TAREFAS DE CAMPO */}
       <section className="rounded-2xl border-2 border-primary/40 bg-card p-4 shadow-sm sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -227,7 +379,6 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* Resumo rápido de urgência */}
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-bold">
           <span className="rounded-full bg-primary/10 px-3 py-1 text-primary">
             {pend.length} pendente{pend.length === 1 ? "" : "s"}
@@ -311,7 +462,7 @@ function Dashboard() {
           {pend.length === 0 && (
             <div className="rounded-xl border border-dashed p-4 text-center text-sm text-muted-foreground">
               Nenhuma tarefa pendente no momento. Use <strong>+ Nova tarefa</strong> ou clique em{" "}
-              <strong>Virar tarefa</strong> em qualquer item da Central de alertas.
+              <strong>+ Tarefa</strong> em qualquer item da Central de alertas.
             </div>
           )}
 
@@ -390,7 +541,7 @@ function Dashboard() {
         </div>
       </section>
 
-      {/* 2. CENTRAL DE ALERTAS REFORMULADA */}
+      {/* 3. CENTRAL DE ALERTAS */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -417,7 +568,6 @@ function Dashboard() {
           )}
         </div>
 
-        {/* Filtros por grupo */}
         {categoriasComVisiveis.length > 1 && (
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -448,7 +598,6 @@ function Dashboard() {
           </div>
         )}
 
-        {/* Painel de alertas/grupos ocultos */}
         {verOcultos && (hiddenAlerts.length > 0 || gruposOcultos.length > 0) && (
           <div className="space-y-3 rounded-2xl border border-dashed bg-muted/40 p-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -520,7 +669,6 @@ function Dashboard() {
           </div>
         )}
 
-        {/* Lista limpa agrupada */}
         {gruposExibidos.length === 0 ? (
           <div className="card text-sm text-muted-foreground">
             {allAlerts.length === 0
@@ -656,26 +804,6 @@ function Dashboard() {
             })}
           </div>
         )}
-      </section>
-
-      {/* 3. PACIENTES POR CATEGORIA */}
-      <section>
-        <h2 className="mb-3 text-lg font-bold">Pacientes por categoria</h2>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-5">
-          {allCategories(s).map((g) => (
-            <Link key={g.key} to="/pacientes" search={{ cat: g.key }} className="card p-3 transition hover:border-primary">
-              <div className="font-display text-2xl font-bold text-primary">
-                {listaAtivos.filter((p) => hasGroup(p, g.key)).length}
-              </div>
-              <div className="text-xs font-semibold text-muted-foreground">{g.label}</div>
-              {g.key === "crianca" && (
-                <div className="mt-2 border-t pt-2 text-xs font-bold text-secondary">
-                  {listaAtivos.filter(isChild024).length} de 0 a 24 meses
-                </div>
-              )}
-            </Link>
-          ))}
-        </div>
       </section>
 
       {/* 4. BACKUP E DADOS DO APARELHO */}

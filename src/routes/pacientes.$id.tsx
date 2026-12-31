@@ -13,7 +13,9 @@ import {
   Circle,
   Copy,
   FileText,
+  Heart,
   HeartHandshake,
+  Link2,
   MessageCircle,
   Pencil,
   Plus,
@@ -22,6 +24,7 @@ import {
   Stethoscope,
   Syringe,
   Trash2,
+  UserCheck,
   X,
 } from "lucide-react";
 import { PatientCharts } from "@/components/PatientCharts";
@@ -33,8 +36,12 @@ import {
   VACINAS,
   VACINAS_GESTANTE,
   DESFECHO_LABEL,
+  EQUIPE_PUERPERIO,
   afastamentoConsultaStatus,
+  ativos,
   consultaStats,
+  encerrarPuerperio,
+  equipePuerperioLabel,
   gestStats,
   ageLabel,
   ageMonths,
@@ -62,6 +69,7 @@ import {
   EXAMES_GESTANTE,
   type Consulta,
   type DesfechoGestacao,
+  type EquipePuerperio,
   type Patient,
   type Profissional,
   type StatusConsulta,
@@ -106,6 +114,8 @@ function Ficha() {
 
   const child = isChild024(p);
   const gest = p.grupos.includes("gestante") ? gestStats(s, p) : null;
+  const isPuerpera = p.grupos.includes("puerpera") || Boolean(p.puerperio);
+  const pu = puerperioStatus(p);
   const pos40 = isGestante40Mais(p);
   const afastamento = afastamentoConsultaStatus(s, p);
   const cs = s.consultas.filter((c) => c.patientId === p.id).sort((a, b) => b.data.localeCompare(a.data));
@@ -146,6 +156,17 @@ function Ficha() {
       setTimeout(() => setCopiado(false), 2500);
     } catch {
       window.prompt("Copie o resumo formatado abaixo:", texto);
+    }
+  }
+
+  function confirmarVoltarPublicoNormal() {
+    if (!p) return;
+    if (
+      confirm(
+        `Encerrar o puerpério de ${p.nome} e retornar ao público normal?\n\nO histórico de consultas, outros grupos (ex.: hipertensa/diabética) e o vínculo com o bebê serão mantidos.`,
+      )
+    ) {
+      encerrarPuerperio(p.id);
     }
   }
 
@@ -190,12 +211,34 @@ function Ficha() {
               className="btn bg-destructive px-3 text-xs font-bold text-destructive-foreground"
               onClick={() => {
                 setModo("registrar");
-                setTab("dados");
+                setTab("consultas");
               }}
             >
-              Finalizar / Atualizar
+              Converter para puérpera
             </button>
           )}
+        </div>
+      )}
+
+      {p.grupos.includes("puerpera") && pu?.encerramentoSugerido && !p.saida && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-warning/60 bg-warning-soft p-4">
+          <UserCheck className="h-6 w-6 shrink-0 text-warning" />
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-bold text-warning">
+              Período puerperal concluído ({pu.diasPosParto} dias pós-parto)
+            </div>
+            <p className="text-xs text-foreground">
+              Passou de 42 dias do parto ({fmtDate(p.puerperio?.parto)}). Sugestão: encerrar o puerpério e retornar a
+              paciente ao público normal (o vínculo com o bebê e o histórico permanecem salvos).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={confirmarVoltarPublicoNormal}
+            className="btn-primary min-h-9 px-3 text-xs font-bold"
+          >
+            <UserCheck className="h-4 w-4" /> Voltar ao público normal
+          </button>
         </div>
       )}
 
@@ -248,6 +291,9 @@ function Ficha() {
               <span className="chip bg-destructive font-bold text-destructive-foreground">
                 ⚠️ {afastamento.label}
               </span>
+            )}
+            {p.grupos.includes("puerpera") && pu?.encerramentoSugerido && (
+              <span className="chip bg-warning-soft font-bold text-warning">42+ dias pós-parto</span>
             )}
             {isRN(p) && <span className="chip bg-warning-soft text-warning">Recém-nascido</span>}
             {isChild024(p) && !isRN(p) && <span className="chip bg-info-soft text-info">Criança 0–24m</span>}
@@ -322,6 +368,8 @@ function Ficha() {
       {mae && <VinculoFamiliar paciente={mae} tipo="mae" />}
       {filho && <VinculoFamiliar paciente={filho} tipo="filho" />}
 
+      {isPuerpera && !filho && !p.saida && <RecemNascidoPendenteCard mae={p} />}
+
       {semConsultaMes && (
         <div className="flex items-center gap-3 rounded-2xl border border-destructive/30 bg-danger-soft p-3 text-sm font-semibold text-destructive">
           <AlertTriangle className="h-5 w-5 shrink-0" /> Sem consulta realizada neste mês (meta: 1 por mês).
@@ -368,7 +416,7 @@ function Ficha() {
       ) : (
         <div className="space-y-4">
           {gest && <GestanteCard p={p} />}
-          <PuerperioCard p={p} />
+          {isPuerpera && <PuerperioCard p={p} onEncerrar={confirmarVoltarPublicoNormal} />}
           <PeriodicaCard p={p} />
           {!p.saida && <EncerrarGestacao id={p.id} ativa={!!gest} semanas={gest?.semanas ?? null} />}
 
@@ -545,6 +593,15 @@ function Ficha() {
                   v={`${DESFECHO_LABEL[g.tipo]}${g.motivo ? ` — ${g.motivo}` : ""}`}
                 />
               ))}
+              {(p.puerperiosEncerrados ?? []).map((pe, i) => (
+                <Row
+                  key={`pe-${i}`}
+                  k={`Puerpério encerrado ${fmtDate(pe.encerradoEm)}`}
+                  v={`Parto ${fmtDate(pe.parto)} · ${pe.concluida ? "Consulta concluída" : "Sem conclusão registrada"}${
+                    pe.equipe?.length ? ` (${equipePuerperioLabel(pe.equipe)})` : ""
+                  }`}
+                />
+              ))}
               {!p.saida && <MudancaArea id={p.id} />}
               <button
                 onClick={() => {
@@ -571,6 +628,254 @@ function Ficha() {
         </div>
       )}
     </div>
+  );
+}
+
+/** Card em destaque na ficha da puérpera para cadastrar o recém-nascido depois (ou vincular criança já cadastrada). */
+function RecemNascidoPendenteCard({ mae }: { mae: Patient }) {
+  const s = useAcs();
+  const [modoCard, setModoCard] = useState<"fechado" | "novo" | "vincular">("fechado");
+  const [bebe, setBebe] = useState({
+    nome: "",
+    nascimento: mae.puerperio?.parto || todayISO(),
+    sexo: "" as "" | "masculino" | "feminino",
+    cpf: "",
+    sus: "",
+    condicoes: "",
+  });
+  const [criancaSelecionada, setCriancaSelecionada] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+
+  const criancasDisponiveis = ativos(s)
+    .filter((x) => x.id !== mae.id && isChild024(x))
+    .sort((a, b) => b.nascimento.localeCompare(a.nascimento));
+
+  if (modoCard === "fechado") {
+    return (
+      <section className="rounded-2xl border-2 border-sky-500/40 bg-sky-500/5 p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-sky-500/15 text-sky-600">
+            <Baby className="h-5 w-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-bold text-foreground">Recém-nascido ainda não cadastrado</h2>
+            <p className="text-xs text-muted-foreground">
+              Quando tiver o nome ou certidão do bebê, cadastre aqui para vincular à mãe e acompanhar puericultura e
+              vacinas.
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setBebe((prev) => ({ ...prev, nascimento: mae.puerperio?.parto || todayISO() }));
+              setErr(null);
+              setModoCard("novo");
+            }}
+            className="btn-primary min-h-9 flex-1 px-3 text-xs sm:flex-none"
+          >
+            <Plus className="h-4 w-4" /> Cadastrar recém-nascido
+          </button>
+          {criancasDisponiveis.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setErr(null);
+                setModoCard("vincular");
+              }}
+              className="btn-outline min-h-9 flex-1 bg-card px-3 text-xs sm:flex-none"
+            >
+              <Link2 className="h-4 w-4" /> Vincular criança já cadastrada
+            </button>
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  if (modoCard === "vincular") {
+    return (
+      <section className="card space-y-3 border-2 border-sky-500/40">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-sm font-bold">
+            <Link2 className="h-4 w-4 text-sky-600" /> Vincular criança já cadastrada
+          </h2>
+          <button type="button" onClick={() => setModoCard("fechado")} className="text-xs font-semibold text-muted-foreground">
+            Cancelar
+          </button>
+        </div>
+        <div>
+          <label className="label">Selecione a criança (0–24 meses)</label>
+          <select
+            className="input"
+            value={criancaSelecionada}
+            onChange={(e) => setCriancaSelecionada(e.target.value)}
+          >
+            <option value="">Escolha a criança...</option>
+            {criancasDisponiveis.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nome} — nasc. {fmtDate(c.nascimento)} ({ageLabel(c.nascimento)})
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={!criancaSelecionada}
+            className="btn-primary flex-1"
+            onClick={() => {
+              if (!criancaSelecionada) return;
+              update((st) => ({
+                ...st,
+                patients: st.patients.map((x) => {
+                  if (x.id === mae.id) return { ...x, filhoId: criancaSelecionada };
+                  if (x.id === criancaSelecionada) return { ...x, maeId: mae.id, nomeMae: x.nomeMae || mae.nome };
+                  return x;
+                }),
+              }));
+              setModoCard("fechado");
+            }}
+          >
+            Confirmar vínculo
+          </button>
+          <button type="button" onClick={() => setModoCard("fechado")} className="btn-outline">
+            Cancelar
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="card space-y-3 border-2 border-sky-500/40">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-bold">
+          <Baby className="h-5 w-5 text-sky-600" /> Cadastrar recém-nascido(a)
+        </h2>
+        <button type="button" onClick={() => setModoCard("fechado")} className="text-xs font-semibold text-muted-foreground">
+          Cancelar
+        </button>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Entra automaticamente em Crianças 0–24m (com a etiqueta "Recém-nascido" até 28 dias, passando automaticamente
+        para Criança após 28 dias) e herda endereço e contato da mãe.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="label">Nome do bebê *</label>
+          <input
+            className="input"
+            value={bebe.nome}
+            maxLength={120}
+            placeholder="Nome completo ou RN de..."
+            onChange={(e) => setBebe({ ...bebe, nome: e.target.value })}
+          />
+        </div>
+        <div>
+          <label className="label">Data de nascimento *</label>
+          <input
+            type="date"
+            className="input"
+            value={bebe.nascimento}
+            onChange={(e) => setBebe({ ...bebe, nascimento: e.target.value })}
+          />
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div>
+          <label className="label">Sexo *</label>
+          <select
+            className="input"
+            value={bebe.sexo}
+            onChange={(e) => setBebe({ ...bebe, sexo: e.target.value as typeof bebe.sexo })}
+          >
+            <option value="">Selecione</option>
+            <option value="feminino">Feminino</option>
+            <option value="masculino">Masculino</option>
+          </select>
+        </div>
+        <div>
+          <label className="label">CPF (se já tiver)</label>
+          <input
+            inputMode="numeric"
+            className="input"
+            value={bebe.cpf}
+            onChange={(e) => setBebe({ ...bebe, cpf: formatCpf(e.target.value) })}
+          />
+        </div>
+        <div>
+          <label className="label">Cartão SUS</label>
+          <input
+            inputMode="numeric"
+            className="input"
+            value={bebe.sus}
+            maxLength={20}
+            onChange={(e) => setBebe({ ...bebe, sus: e.target.value })}
+          />
+        </div>
+      </div>
+      <div>
+        <label className="label">Condições especiais / alergias</label>
+        <textarea
+          className="input min-h-16 py-2"
+          value={bebe.condicoes}
+          maxLength={2000}
+          onChange={(e) => setBebe({ ...bebe, condicoes: e.target.value })}
+        />
+      </div>
+      {err && <p className="text-sm font-semibold text-destructive">{err}</p>}
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className="btn-primary flex-1"
+          onClick={() => {
+            if (bebe.nome.trim().length < 2) return setErr("Informe o nome do bebê.");
+            if (!bebe.nascimento) return setErr("Informe a data de nascimento.");
+            if (!bebe.sexo) return setErr("Selecione o sexo do bebê.");
+            const sexo: "masculino" | "feminino" = bebe.sexo;
+            const bebeId = uid();
+            update((st) => ({
+              ...st,
+              patients: [
+                ...st.patients.map((x) =>
+                  x.id === mae.id
+                    ? {
+                        ...x,
+                        filhoId: bebeId,
+                        puerperio: x.puerperio ?? { parto: bebe.nascimento, local: "domicilio" },
+                      }
+                    : x,
+                ),
+                {
+                  id: bebeId,
+                  maeId: mae.id,
+                  nome: bebe.nome.trim(),
+                  nascimento: bebe.nascimento,
+                  sexo,
+                  nomeMae: mae.nome,
+                  cpf: bebe.cpf,
+                  sus: bebe.sus || undefined,
+                  contato: mae.contato,
+                  endereco: mae.endereco,
+                  microarea: mae.microarea,
+                  grupos: ["crianca"],
+                  condicoes: bebe.condicoes.trim() ? bebe.condicoes.trim() : `Filho(a) de ${mae.nome}`,
+                  vacinas: {},
+                },
+              ],
+            }));
+            setModoCard("fechado");
+          }}
+        >
+          Salvar e vincular bebê
+        </button>
+        <button type="button" className="btn-outline" onClick={() => setModoCard("fechado")}>
+          Cancelar
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -649,7 +954,7 @@ function ResumoClinicoCard({
 
       {pu && p.puerperio && (
         <div
-          className={`rounded-xl border p-3 text-xs font-semibold ${
+          className={`space-y-1 rounded-xl border p-3 text-xs font-semibold ${
             pu.status === "concluida"
               ? "border-success/40 bg-success-soft text-success"
               : pu.status === "atraso"
@@ -657,12 +962,19 @@ function ResumoClinicoCard({
                 : "border-warning/40 bg-warning-soft text-warning"
           }`}
         >
-          1ª consulta puerperal / RN (parto {fmtDate(p.puerperio.parto)}):{" "}
-          {pu.status === "concluida"
-            ? "Concluída"
-            : pu.status === "atraso"
-              ? `Em atraso (${-pu.restam} dias) · limite ${fmtDate(pu.limite)}`
-              : `Pendente · faltam ${pu.restam} dias (limite ${fmtDate(pu.limite)})`}
+          <div>
+            1ª consulta puerperal / RN (parto {fmtDate(p.puerperio.parto)} · {pu.diasPosParto} dias pós-parto):{" "}
+            {pu.status === "concluida"
+              ? "Concluída"
+              : pu.status === "atraso"
+                ? `Em atraso (${-pu.restam} dias) · limite ${fmtDate(pu.limite)}`
+                : `Pendente · faltam ${pu.restam} dias (limite ${fmtDate(pu.limite)})`}
+          </div>
+          {p.puerperio.equipe && p.puerperio.equipe.length > 0 && (
+            <div className="text-foreground">
+              Equipe presente: {equipePuerperioLabel(p.puerperio.equipe)}
+            </div>
+          )}
         </div>
       )}
 
@@ -1468,10 +1780,29 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
     condicoes: "",
   });
   const [err, setErr] = useState<string | null>(null);
+
   if (!open)
     return !ativa ? null : (
-      <button className="btn-outline w-full" onClick={() => setOpen(true)}>
-        Finalizar gestação / Converter para puérpera
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="group flex w-full items-center gap-3 rounded-2xl border-2 border-rose-500/40 bg-rose-500/5 p-4 text-left shadow-sm transition hover:border-rose-500 hover:bg-rose-500/10"
+      >
+        <div className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-rose-500 text-white shadow-sm">
+          <Heart className="h-5 w-5" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-bold text-foreground sm:text-base">
+            Finalizar gestação / Converter para puérpera
+          </div>
+          <div className="text-xs text-muted-foreground">
+            Registrar data do parto, migrar para puérpera e cadastrar o recém-nascido (agora ou depois)
+          </div>
+        </div>
+        <span className="hidden shrink-0 rounded-full bg-rose-500 px-3 py-1.5 text-xs font-bold text-white sm:inline-flex">
+          Converter
+        </span>
+        <ChevronRight className="h-5 w-5 shrink-0 text-rose-600 transition-transform group-hover:translate-x-0.5" />
       </button>
     );
 
@@ -1488,7 +1819,7 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
                 ...(converter && !x.grupos.includes("puerpera") ? (["puerpera"] as const) : []),
               ],
               gestante: undefined,
-              puerperio: converter ? { parto: data, local: "domicilio" } : x.puerperio,
+              puerperio: converter ? { parto: data, local: "domicilio", equipe: [] } : x.puerperio,
               gestacoesEncerradas: [
                 ...(x.gestacoesEncerradas ?? []),
                 { data, tipo, motivo: motivo.trim() || undefined, dpp: x.gestante?.dpp, semanas },
@@ -1499,10 +1830,14 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
 
   if (etapa === "bebe")
     return (
-      <div className="card space-y-3 border-primary/40">
-        <h2 className="font-bold">Cadastrar recém-nascido(a)</h2>
+      <div className="card space-y-3 border-2 border-sky-500/40">
+        <h2 className="flex items-center gap-2 font-bold">
+          <Baby className="h-5 w-5 text-sky-600" /> Cadastrar recém-nascido(a)
+        </h2>
         <p className="text-xs text-muted-foreground">
-          Entra automaticamente em Crianças 0–24m com a marcação "Recém-nascido". Nascimento: {fmtDate(data)}.
+          Entra automaticamente em Crianças 0–24m com a marcação "Recém-nascido". Nascimento: {fmtDate(data)}. Se ainda
+          não tiver os dados, clique em <strong>Cadastrar depois</strong> — a opção ficará disponível na ficha da
+          puérpera.
         </p>
         <div>
           <label className="label">Nome do bebê *</label>
@@ -1599,15 +1934,20 @@ function EncerrarGestacao({ id, semanas, ativa }: { id: string; semanas: number 
               setEtapa("desfecho");
             }}
           >
-            Depois
+            Cadastrar depois
           </button>
         </div>
       </div>
     );
 
   return (
-    <div className="card space-y-3">
-      <h2 className="font-bold">Finalizar gestação</h2>
+    <div className="card space-y-3 border-2 border-rose-500/40">
+      <div className="flex items-center gap-2">
+        <div className="grid h-8 w-8 place-items-center rounded-lg bg-rose-500/15 text-rose-600">
+          <Heart className="h-4 w-4" />
+        </div>
+        <h2 className="font-bold">Finalizar gestação / Converter para puérpera</h2>
+      </div>
       <div className="grid gap-2">
         {(Object.keys(DESFECHO_LABEL) as DesfechoGestacao[]).map((k) => (
           <button
@@ -1720,12 +2060,63 @@ function GestanteCard({ p }: { p: Patient }) {
   );
 }
 
-function PuerperioCard({ p }: { p: Patient }) {
+function PuerperioCard({ p, onEncerrar }: { p: Patient; onEncerrar: () => void }) {
+  const [dataPartoManual, setDataPartoManual] = useState(todayISO());
   const st = puerperioStatus(p);
-  if (!st || !p.puerperio) return null;
+
+  // Caso a paciente tenha sido marcada como puérpera sem data de parto registrada
+  if (!st || !p.puerperio) {
+    return (
+      <section className="card space-y-3 border-rose-500/40">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold">Acompanhamento puerperal</h2>
+          <button type="button" onClick={onEncerrar} className="btn-outline min-h-9 px-3 text-xs">
+            <UserCheck className="h-4 w-4" /> Voltar ao público normal
+          </button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Informe a data do parto para ativar o prazo da 1ª consulta puerperal (30 dias) e o acompanhamento dos 42 dias.
+        </p>
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="flex-1">
+            <label className="label">Data do parto</label>
+            <input
+              type="date"
+              className="input"
+              value={dataPartoManual}
+              onChange={(e) => setDataPartoManual(e.target.value)}
+            />
+          </div>
+          <button
+            type="button"
+            disabled={!dataPartoManual}
+            className="btn-primary"
+            onClick={() =>
+              setPaciente(p.id, (x) => ({
+                ...x,
+                puerperio: { parto: dataPartoManual, local: "domicilio", equipe: [] },
+              }))
+            }
+          >
+            Salvar data do parto
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   const pu = p.puerperio;
+  const equipeAtual = pu.equipe ?? [];
   const setP = (patch: Partial<NonNullable<Patient["puerperio"]>>) =>
     setPaciente(p.id, (x) => ({ ...x, puerperio: { ...pu, ...patch } }));
+
+  const toggleMembro = (key: EquipePuerperio) => {
+    const next = equipeAtual.includes(key)
+      ? equipeAtual.filter((k) => k !== key)
+      : [...equipeAtual, key];
+    setP({ equipe: next });
+  };
+
   const cor =
     st.status === "concluida"
       ? "border-success/40 bg-success-soft"
@@ -1734,10 +2125,16 @@ function PuerperioCard({ p }: { p: Patient }) {
         : st.restam <= 7
           ? "border-warning/40 bg-warning-soft"
           : "";
+
   return (
     <section className={`card space-y-3 ${cor}`}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-bold">1ª consulta puerperal e do RN</h2>
+        <div>
+          <h2 className="font-bold">1ª consulta puerperal e do RN</h2>
+          <p className="text-xs text-muted-foreground">
+            Parto em {fmtDate(pu.parto)} ({st.diasPosParto} dias pós-parto) · prazo de 30 dias: {fmtDate(st.limite)}
+          </p>
+        </div>
         <span className="text-sm font-bold">
           {st.status === "concluida"
             ? "Concluída"
@@ -1746,15 +2143,13 @@ function PuerperioCard({ p }: { p: Patient }) {
               : `Pendente · faltam ${st.restam} dias`}
         </span>
       </div>
-      <p className="text-xs text-muted-foreground">
-        Parto em {fmtDate(pu.parto)} · prazo da equipe ESF (médico, enfermeira, ACS, técnico): {fmtDate(st.limite)}
-      </p>
+
       <div className="grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="label">Data prevista</label>
+          <label className="label">Data prevista / realizada</label>
           <input
             type="date"
-            className="input"
+            className="input bg-card"
             value={pu.consultaPrevista ?? ""}
             onChange={(e) => setP({ consultaPrevista: e.target.value || undefined })}
           />
@@ -1762,7 +2157,7 @@ function PuerperioCard({ p }: { p: Patient }) {
         <div>
           <label className="label">Local</label>
           <select
-            className="input"
+            className="input bg-card"
             value={pu.local ?? "domicilio"}
             onChange={(e) => setP({ local: e.target.value as "domicilio" | "posto" })}
           >
@@ -1774,6 +2169,50 @@ function PuerperioCard({ p }: { p: Patient }) {
           <label className="label">Realizada?</label>
           <SimNao value={pu.concluida ?? false} onChange={(v) => setP({ concluida: v })} />
         </div>
+      </div>
+
+      <div className="space-y-2 border-t pt-3">
+        <label className="label">Quem realizou a visita / consulta (marque os presentes)</label>
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {EQUIPE_PUERPERIO.map((m) => {
+            const marcado = equipeAtual.includes(m.key);
+            return (
+              <label
+                key={m.key}
+                className={`flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+                  marcado
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-border bg-card text-muted-foreground hover:border-primary/40"
+                }`}
+              >
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 accent-primary"
+                  checked={marcado}
+                  onChange={() => toggleMembro(m.key)}
+                />
+                <span className="truncate">{m.label}</span>
+              </label>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+        <span className="text-xs text-muted-foreground">
+          {st.encerramentoSugerido
+            ? "Já completou 42+ dias pós-parto — período puerperal finalizado."
+            : "Ao finalizar o período puerperal (42 dias), retorne a paciente ao público normal."}
+        </span>
+        <button
+          type="button"
+          onClick={onEncerrar}
+          className={`min-h-9 px-3 text-xs font-bold ${
+            st.encerramentoSugerido ? "btn-primary" : "btn-outline bg-card"
+          }`}
+        >
+          <UserCheck className="h-4 w-4" /> Voltar ao público normal
+        </button>
       </div>
     </section>
   );
@@ -1834,7 +2273,7 @@ function VinculoFamiliar({ paciente, tipo }: { paciente: Patient; tipo: "mae" | 
       </div>
       <div className="min-w-0 flex-1">
         <div className="text-xs font-semibold text-muted-foreground">
-          {tipo === "mae" ? "Mãe vinculada" : "Recém-nascido vinculado"}
+          {tipo === "mae" ? "Mãe vinculada" : "Recém-nascido / Filho(a) vinculado"}
         </div>
         <div className="truncate font-bold">{paciente.nome}</div>
       </div>

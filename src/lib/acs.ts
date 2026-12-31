@@ -35,6 +35,25 @@ export const ALERT_CATEGORIES: { key: AlertCategory; label: string; short: strin
   { key: "outros", label: "Faltas e Lembretes vencidos", short: "Outros" },
 ];
 
+export type EquipePuerperio = "medico" | "enfermeiro" | "acs" | "tecnico";
+export const EQUIPE_PUERPERIO: { key: EquipePuerperio; label: string }[] = [
+  { key: "medico", label: "Médico(a)" },
+  { key: "enfermeiro", label: "Enfermeiro(a)" },
+  { key: "acs", label: "ACS" },
+  { key: "tecnico", label: "Técnico(a) de enf." },
+];
+export const equipePuerperioLabel = (keys?: EquipePuerperio[]) =>
+  (keys ?? [])
+    .map((k) => EQUIPE_PUERPERIO.find((e) => e.key === k)?.label ?? k)
+    .join(", ");
+
+export type PuerperioEncerrado = {
+  parto: string;
+  encerradoEm: string;
+  concluida: boolean;
+  equipe?: EquipePuerperio[] | undefined;
+};
+
 export type Patient = {
   id: string;
   nome: string;
@@ -55,6 +74,7 @@ export type Patient = {
   } | undefined;
   puerperio?: {
     parto: string; consultaPrevista?: string | undefined; local?: "domicilio" | "posto" | undefined; concluida?: boolean | undefined;
+    equipe?: EquipePuerperio[] | undefined;
     tipoParto?: "normal" | "cesarea" | "perda" | undefined;
     situacao?: "termo" | "prematuro" | "pos_termo" | undefined;
     localParto?: string | undefined;
@@ -65,6 +85,7 @@ export type Patient = {
   vacinas: Record<string, string>;
   saida?: { data: string; motivo?: string | undefined } | undefined;
   gestacoesEncerradas?: GestacaoEncerrada[] | undefined;
+  puerperiosEncerrados?: PuerperioEncerrado[] | undefined;
 };
 export type DesfechoGestacao = "finalizada" | "antecipada" | "interrompida";
 export const DESFECHO_LABEL: Record<DesfechoGestacao, string> = {
@@ -263,11 +284,45 @@ export const ageDays = (iso: string) => diffDays(todayISO(), iso);
 export const isRN = (p: Patient) => ageDays(p.nascimento) >= 0 && ageDays(p.nascimento) <= 28;
 
 export function puerperioStatus(p: Patient) {
-  if (!p.puerperio) return null;
+  if (!p.puerperio?.parto) return null;
   const limite = addDays(p.puerperio.parto, 30);
   const restam = diffDays(limite, todayISO());
+  const diasPosParto = Math.max(0, diffDays(todayISO(), p.puerperio.parto));
+  const encerramentoSugerido = diasPosParto >= 42;
   const status: "concluida" | "atraso" | "pendente" = p.puerperio.concluida ? "concluida" : restam < 0 ? "atraso" : "pendente";
-  return { limite, restam, status };
+  return { limite, restam, diasPosParto, encerramentoSugerido, status };
+}
+
+/** Encerra o período puerperal, retornando a paciente ao público normal (preservando outros grupos, histórico e vínculo com o filho). */
+export function encerrarPuerperio(id: string) {
+  update((st) => ({
+    ...st,
+    patients: st.patients.map((x) => {
+      if (x.id !== id) return x;
+      const grupos = normalizedGroups({
+        nascimento: x.nascimento,
+        sexo: x.sexo,
+        grupos: x.grupos.filter((g) => g !== "puerpera"),
+      });
+      const historico: PuerperioEncerrado[] = x.puerperio?.parto
+        ? [
+            ...(x.puerperiosEncerrados ?? []),
+            {
+              parto: x.puerperio.parto,
+              encerradoEm: todayISO(),
+              concluida: Boolean(x.puerperio.concluida),
+              equipe: x.puerperio.equipe,
+            },
+          ]
+        : (x.puerperiosEncerrados ?? []);
+      return {
+        ...x,
+        grupos,
+        puerperio: undefined,
+        puerperiosEncerrados: historico,
+      };
+    }),
+  }));
 }
 
 export function periodicaStatus(s: State, p: Patient) {
@@ -369,9 +424,12 @@ export function gerarResumoWhatsApp(s: State, p: Patient): string {
   const pu = puerperioStatus(p);
   if (pu && p.puerperio) {
     linhas.push("");
-    linhas.push(`*PUERPÉRIO*`);
+    linhas.push(`*PUERPÉRIO* (${pu.diasPosParto} dias pós-parto)`);
     linhas.push(`• Data do parto: ${fmtDate(p.puerperio.parto)} · Prazo 1ª consulta: ${fmtDate(pu.limite)}`);
     linhas.push(`• Situação: ${pu.status === "concluida" ? "Concluída" : pu.status === "atraso" ? `Em atraso (${-pu.restam} dias)` : `Pendente (faltam ${pu.restam} dias)`}`);
+    if (p.puerperio.equipe?.length) {
+      linhas.push(`• Equipe presente: ${equipePuerperioLabel(p.puerperio.equipe)}`);
+    }
   }
 
   if (isChild024(p)) {
@@ -917,6 +975,15 @@ export function computeAlerts(s: State): Alerta[] {
         categoria: "gestacao",
         titulo: pu.status === "atraso" ? `Consulta puerperal vencida — ${p.nome.split(" ")[0]}` : `Consulta puerperal vence em ${pu.restam} dia(s) — ${p.nome.split(" ")[0]}`,
         detalhe: `Prazo de 30 dias: ${fmtDate(pu.limite)} (mãe e recém-nascido)`,
+        patientId: p.id,
+      });
+    if (p.grupos.includes("puerpera") && pu?.encerramentoSugerido)
+      out.push({
+        id: `pu42_${p.id}`,
+        nivel: "aviso",
+        categoria: "gestacao",
+        titulo: `Puerpério com ${pu.diasPosParto} dias (42+) — ${p.nome.split(" ")[0]}`,
+        detalhe: "Período puerperal concluído. Sugestão: encerrar puerpério e voltar ao público normal.",
         patientId: p.id,
       });
     const per = periodicaStatus(s, p);

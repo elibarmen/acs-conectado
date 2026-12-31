@@ -99,7 +99,7 @@ export const PROF_LABEL: Record<Profissional, string> = { medico: "Médico(a)", 
 export type StatusConsulta = "realizada" | "agendada" | "falta";
 export const STATUS_LABEL: Record<StatusConsulta, string> = { realizada: "Realizada", agendada: "Agendada", falta: "Falta" };
 export type Consulta = { id: string; patientId: string; data: string; profissional: Profissional; status: StatusConsulta; observacao?: string | undefined; pa?: string | undefined; peso?: string | undefined; altura?: string | undefined };
-export type Tarefa = { id: string; titulo: string; patientId?: string | undefined; prazo?: string | undefined; hora?: string | undefined; done: boolean };
+export type Tarefa = { id: string; titulo: string; observacao?: string | undefined; patientId?: string | undefined; prazo?: string | undefined; hora?: string | undefined; done: boolean };
 export type Grupo = { id: string; nome: string; categoria: GroupKey; data: string; hora?: string | undefined; local?: string | undefined; participantes: string[] };
 export type PerfilAcs = { nome?: string | undefined; area?: string | undefined; microarea?: string | undefined };
 
@@ -466,7 +466,7 @@ export function gerarResumoWhatsApp(s: State, p: Patient): string {
     linhas.push("");
     linhas.push(`*LEMBRETES PENDENTES*`);
     for (const t of lembretes) {
-      linhas.push(`• ${t.titulo}${t.prazo ? ` (${fmtDate(t.prazo)}${t.hora ? ` às ${t.hora}` : ""})` : ""}`);
+      linhas.push(`• ${t.titulo}${t.prazo ? ` (${fmtDate(t.prazo)}${t.hora ? ` às ${t.hora}` : ""})` : ""}${t.observacao ? ` — ${t.observacao}` : ""}`);
     }
   }
 

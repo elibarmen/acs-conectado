@@ -6,6 +6,7 @@ import {
   AlertCircle,
   Baby,
   Bed,
+  Check,
   CheckCircle2,
   Circle,
   ChevronDown,
@@ -13,13 +14,17 @@ import {
   ChevronUp,
   ClipboardList,
   Clock,
+  Copy,
   Download,
   Eye,
   EyeOff,
+  FileText,
   Heart,
   HeartHandshake,
   HeartPulse,
   Home,
+  MapPin,
+  MessageCircle,
   Plus,
   RotateCcw,
   Tag,
@@ -30,6 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { AcsHeader } from "@/components/AcsHeader";
+import { PatientPicker } from "@/components/PatientPicker";
 import {
   ALERT_CATEGORIES,
   allCategories,
@@ -52,9 +58,11 @@ import {
   uid,
   update,
   useAcs,
+  waLink,
   type AlertCategory,
   type Alerta,
 } from "@/lib/acs";
+import { copyText } from "@/lib/patientFilters";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -135,9 +143,17 @@ const DEFAULT_VISUAL: CategoryVisual = {
   hoverBorder: "hover:border-primary/50",
 };
 
+function offsetDateISO(days: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+
 function Dashboard() {
   const s = useAcs();
   const today = todayISO();
+  const tomorrow = offsetDateISO(1);
+  const nextWeek = offsetDateISO(7);
 
   const allAlerts = computeAlerts(s);
   const visibleAlerts = allAlerts.filter((a) => !isAlertaOculto(s, a));
@@ -153,6 +169,7 @@ function Dashboard() {
   // Estados da seção Tarefas de campo (criação rápida)
   const [novaTarefaOpen, setNovaTarefaOpen] = useState(false);
   const [tTitulo, setTTitulo] = useState("");
+  const [tObs, setTObs] = useState("");
   const [tPrazo, setTPrazo] = useState(today);
   const [tHora, setTHora] = useState("");
   const [tPatientId, setTPatientId] = useState("");
@@ -164,14 +181,29 @@ function Dashboard() {
   const [gruposExpandidosLimite, setGruposExpandidosLimite] = useState<Record<string, boolean>>({});
   const [verOcultos, setVerOcultos] = useState(false);
 
-  // Backup / feedback
+  // Backup / feedback / autocópia
   const [feedback, setFeedback] = useState<{ ok: boolean; texto: string } | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const possuiExemplo = temDadosExemplo(s);
 
   const listaAtivos = ativos(s).sort((a, b) => a.nome.localeCompare(b.nome));
   const totalAtivos = listaAtivos.length;
   const totalCriancas024 = listaAtivos.filter(isChild024).length;
+
+  async function copiarEndereco(key: string, valor: string) {
+    const ok = await copyText(valor);
+    if (!ok) return;
+    setCopiedKey(key);
+    setToast(`Endereço copiado: ${valor}`);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      setCopiedKey(null);
+      setToast(null);
+    }, 1800);
+  }
 
   function salvarNovaTarefa() {
     if (!tTitulo.trim()) return;
@@ -182,6 +214,7 @@ function Dashboard() {
         {
           id: uid(),
           titulo: tTitulo.trim(),
+          observacao: tObs.trim() || undefined,
           patientId: tPatientId || undefined,
           prazo: tPrazo || undefined,
           hora: tHora || undefined,
@@ -190,6 +223,7 @@ function Dashboard() {
       ],
     }));
     setTTitulo("");
+    setTObs("");
     setTPrazo(today);
     setTHora("");
     setTPatientId("");
@@ -204,6 +238,7 @@ function Dashboard() {
         {
           id: uid(),
           titulo: a.titulo,
+          observacao: a.detalhe || undefined,
           patientId: a.patientId,
           prazo: today,
           done: false,
@@ -275,7 +310,7 @@ function Dashboard() {
         </div>
       )}
 
-      {/* 1. PACIENTES POR CATEGORIA (NO TOPO, VISUAL RENOVADO) */}
+      {/* 1. PACIENTES POR CATEGORIA */}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -407,23 +442,12 @@ function Dashboard() {
                 onChange={(e) => setTTitulo(e.target.value)}
               />
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className="label">Paciente (opcional)</label>
-                <select
-                  className="input bg-card"
-                  value={tPatientId}
-                  onChange={(e) => setTPatientId(e.target.value)}
-                >
-                  <option value="">Sem vínculo</option>
-                  {listaAtivos.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.nome}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
+            <div>
+              <label className="label">Paciente (busca automática)</label>
+              <PatientPicker patients={listaAtivos} value={tPatientId} onChange={setTPatientId} />
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
                 <label className="label">Prazo</label>
                 <input
                   type="date"
@@ -431,6 +455,26 @@ function Dashboard() {
                   value={tPrazo}
                   onChange={(e) => setTPrazo(e.target.value)}
                 />
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { label: "Hoje", val: today },
+                    { label: "Amanhã", val: tomorrow },
+                    { label: "+7 dias", val: nextWeek },
+                  ].map((opt) => (
+                    <button
+                      key={opt.label}
+                      type="button"
+                      onClick={() => setTPrazo(opt.val)}
+                      className={`rounded-lg border px-2 py-0.5 text-[11px] font-bold transition ${
+                        tPrazo === opt.val
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "bg-card text-muted-foreground hover:border-primary/40"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
               </div>
               <div>
                 <label className="label">Hora (opcional)</label>
@@ -441,6 +485,16 @@ function Dashboard() {
                   onChange={(e) => setTHora(e.target.value)}
                 />
               </div>
+            </div>
+            <div>
+              <label className="label">Observação (opcional)</label>
+              <input
+                className="input bg-card"
+                value={tObs}
+                maxLength={300}
+                placeholder="Ex: Só está em casa após 16h / levar receita"
+                onChange={(e) => setTObs(e.target.value)}
+              />
             </div>
             <div className="flex gap-2">
               <button
@@ -495,9 +549,17 @@ function Dashboard() {
                   <Circle className="h-5 w-5" />
                 </button>
 
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 space-y-1">
                   <div className="text-sm font-bold leading-snug">{t.titulo}</div>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+
+                  {t.observacao && (
+                    <div className="flex items-start gap-1.5 text-xs text-foreground/90">
+                      <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <span className="whitespace-pre-wrap">{t.observacao}</span>
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                     <span
                       className={`inline-flex items-center gap-1 font-semibold ${
                         late ? "text-destructive" : isToday ? "text-primary" : "text-muted-foreground"
@@ -512,13 +574,46 @@ function Dashboard() {
                       <Link
                         to="/pacientes/$id"
                         params={{ id: p.id }}
-                        className="inline-flex items-center gap-0.5 font-semibold text-primary underline-offset-2 hover:underline"
+                        className="inline-flex items-center gap-0.5 font-bold text-primary underline-offset-2 hover:underline"
                       >
                         · {p.nome}
                         <ChevronRight className="h-3.5 w-3.5" />
                       </Link>
                     )}
+                    {p?.contato && (
+                      <a
+                        href={waLink(
+                          p.contato,
+                          `Olá, ${p.nome.split(" ")[0]}! Aqui é seu Agente Comunitário de Saúde. `,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-md bg-success-soft px-1.5 py-0.5 text-[11px] font-bold text-success hover:opacity-85"
+                      >
+                        <MessageCircle className="h-3 w-3" /> WhatsApp
+                      </a>
+                    )}
                   </div>
+
+                  {p?.endereco && (
+                    <button
+                      type="button"
+                      title="Toque para copiar o endereço"
+                      onClick={() => copiarEndereco(`dash_end_${t.id}`, p.endereco!)}
+                      className="inline-flex max-w-full items-center gap-1 rounded-md bg-card/80 px-2 py-0.5 text-[11px] text-muted-foreground transition hover:bg-primary/10 hover:text-primary"
+                    >
+                      <MapPin className="h-3 w-3 shrink-0" />
+                      <span className="truncate">
+                        {p.endereco}
+                        {p.microarea ? ` · MA ${p.microarea}` : ""}
+                      </span>
+                      {copiedKey === `dash_end_${t.id}` ? (
+                        <Check className="h-3 w-3 shrink-0 text-success" />
+                      ) : (
+                        <Copy className="h-3 w-3 shrink-0 opacity-50" />
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -844,6 +939,13 @@ function Dashboard() {
           )}
         </div>
       </section>
+
+      {toast && (
+        <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-foreground px-4 py-2 text-xs font-bold text-background shadow-lg sm:bottom-6">
+          <Check className="h-4 w-4 text-success" />
+          <span className="max-w-[75vw] truncate">{toast}</span>
+        </div>
+      )}
     </div>
   );
 }

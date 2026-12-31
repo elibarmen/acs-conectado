@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowLeft,
   AlertTriangle,
@@ -16,6 +16,7 @@ import {
   Heart,
   HeartHandshake,
   Link2,
+  MapPin,
   MessageCircle,
   Pencil,
   Plus,
@@ -75,6 +76,7 @@ import {
   type StatusConsulta,
   type Tarefa,
 } from "@/lib/acs";
+import { copyText } from "@/lib/patientFilters";
 
 export const Route = createFileRoute("/pacientes/$id")({
   head: () => ({
@@ -101,6 +103,9 @@ function Ficha() {
   const [editCadastro, setEditCadastro] = useState(false);
   const [tab, setTab] = useState<EditTab>("consultas");
   const [copiado, setCopiado] = useState(false);
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimer = useRef<number | null>(null);
 
   if (!p)
     return (
@@ -147,14 +152,27 @@ function Ficha() {
     ? ["consultas", "vacinas", "lembretes", "dados"]
     : ["consultas", "lembretes", "dados"];
 
+  async function copiarDado(key: string, label: string, valor?: string) {
+    if (!valor?.trim()) return;
+    const ok = await copyText(valor);
+    if (!ok) return;
+    setCopiedField(key);
+    setToast(`${label} copiado: ${valor}`);
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => {
+      setCopiedField(null);
+      setToast(null);
+    }, 1800);
+  }
+
   async function copiarResumo() {
     if (!p) return;
     const texto = gerarResumoWhatsApp(s, p);
-    try {
-      await navigator.clipboard.writeText(texto);
+    const ok = await copyText(texto);
+    if (ok) {
       setCopiado(true);
       setTimeout(() => setCopiado(false), 2500);
-    } catch {
+    } else {
       window.prompt("Copie o resumo formatado abaixo:", texto);
     }
   }
@@ -186,6 +204,8 @@ function Ficha() {
         />
       </div>
     );
+
+  const nascStr = fmtDate(p.nascimento);
 
   return (
     <div className="space-y-4">
@@ -277,13 +297,98 @@ function Ficha() {
       )}
 
       <header className="card space-y-3">
-        <div className="min-w-0">
-          <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
-          <p className="text-sm text-muted-foreground">
-            {ageLabel(p.nascimento)} · nasc. {fmtDate(p.nascimento)} · CPF {p.cpf}
+        <div className="min-w-0 space-y-2">
+          <button
+            type="button"
+            onClick={() => copiarDado("nome", "Nome completo", p.nome)}
+            title="Toque para copiar o nome completo"
+            className="group inline-flex max-w-full items-center gap-2 rounded-lg text-left transition hover:text-primary"
+          >
+            <h1 className="text-xl font-bold md:text-2xl">{p.nome}</h1>
+            {copiedField === "nome" ? (
+              <Check className="h-4 w-4 shrink-0 text-success" />
+            ) : (
+              <Copy className="h-4 w-4 shrink-0 text-muted-foreground opacity-50 transition group-hover:opacity-100" />
+            )}
+          </button>
+
+          {/* Dados principais com autocópia em 1 toque */}
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            <button
+              type="button"
+              onClick={() => copiarDado("nasc", "Data de nascimento", nascStr)}
+              title="Toque para copiar data de nascimento"
+              className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-1 font-medium text-foreground transition hover:border-primary hover:bg-primary/10 hover:text-primary"
+            >
+              <span>
+                {ageLabel(p.nascimento)} · nasc. <strong>{nascStr}</strong>
+              </span>
+              {copiedField === "nasc" ? (
+                <Check className="h-3.5 w-3.5 text-success" />
+              ) : (
+                <Copy className="h-3.5 w-3.5 opacity-50" />
+              )}
+            </button>
+
+            {p.cpf && (
+              <button
+                type="button"
+                onClick={() => copiarDado("cpf", "CPF", p.cpf)}
+                title="Toque para copiar CPF"
+                className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-1 font-medium text-foreground transition hover:border-primary hover:bg-primary/10 hover:text-primary"
+              >
+                <span>
+                  CPF <strong>{p.cpf}</strong>
+                </span>
+                {copiedField === "cpf" ? (
+                  <Check className="h-3.5 w-3.5 text-success" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 opacity-50" />
+                )}
+              </button>
+            )}
+
+            {p.sus && (
+              <button
+                type="button"
+                onClick={() => copiarDado("sus", "Cartão SUS", p.sus)}
+                title="Toque para copiar Cartão SUS"
+                className="inline-flex items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-1 font-medium text-foreground transition hover:border-primary hover:bg-primary/10 hover:text-primary"
+              >
+                <span>
+                  SUS <strong>{p.sus}</strong>
+                </span>
+                {copiedField === "sus" ? (
+                  <Check className="h-3.5 w-3.5 text-success" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 opacity-50" />
+                )}
+              </button>
+            )}
+
+            {p.endereco && (
+              <button
+                type="button"
+                onClick={() => copiarDado("endereco", "Endereço", p.endereco)}
+                title="Toque para copiar endereço"
+                className="inline-flex max-w-full items-center gap-1.5 rounded-lg border bg-muted/50 px-2.5 py-1 font-medium text-foreground transition hover:border-primary hover:bg-primary/10 hover:text-primary"
+              >
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                <span className="truncate">{p.endereco}</span>
+                {copiedField === "endereco" ? (
+                  <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5 shrink-0 opacity-50" />
+                )}
+              </button>
+            )}
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            Toque em nome, nascimento, CPF, SUS ou endereço para copiar automaticamente.
           </p>
-          {p.sus && <p className="text-sm text-muted-foreground">Cartão SUS {p.sus}</p>}
-          <div className="mt-2 flex flex-wrap gap-1">
+
+          <div className="flex flex-wrap gap-1 pt-0.5">
             {pos40 && (
               <span className="chip bg-destructive font-bold text-destructive-foreground">40+ semanas</span>
             )}
@@ -567,11 +672,15 @@ function Ficha() {
               >
                 <Pencil className="h-4 w-4" /> Editar dados cadastrais do paciente
               </button>
+              <Row k="Nome completo" v={p.nome} copiado={copiedField === "d_nome"} onCopy={() => copiarDado("d_nome", "Nome completo", p.nome)} />
+              <Row k="Data de nascimento" v={nascStr} copiado={copiedField === "d_nasc"} onCopy={() => copiarDado("d_nasc", "Data de nascimento", nascStr)} />
+              <Row k="CPF" v={p.cpf || undefined} copiado={copiedField === "d_cpf"} onCopy={() => copiarDado("d_cpf", "CPF", p.cpf)} />
+              <Row k="Cartão SUS" v={p.sus} copiado={copiedField === "d_sus"} onCopy={() => copiarDado("d_sus", "Cartão SUS", p.sus)} />
               <Row k="Sexo" v={p.sexo === "feminino" ? "Feminino" : p.sexo === "masculino" ? "Masculino" : undefined} />
-              <Row k="Nome da mãe" v={p.nomeMae} />
-              <Row k="Endereço" v={p.endereco} />
+              <Row k="Nome da mãe" v={p.nomeMae} copiado={copiedField === "d_mae"} onCopy={() => copiarDado("d_mae", "Nome da mãe", p.nomeMae)} />
+              <Row k="Endereço" v={p.endereco} copiado={copiedField === "d_end"} onCopy={() => copiarDado("d_end", "Endereço", p.endereco)} />
               <Row k="Microárea" v={p.microarea} />
-              <Row k="Contato" v={p.contato} />
+              <Row k="Contato" v={p.contato} copiado={copiedField === "d_tel"} onCopy={() => copiarDado("d_tel", "Contato", p.contato)} />
               {p.gestante && (
                 <>
                   {p.gestante.dum && <Row k="DUM" v={fmtDate(p.gestante.dum)} />}
@@ -625,6 +734,13 @@ function Ficha() {
               </button>
             </div>
           )}
+        </div>
+      )}
+
+      {toast && (
+        <div className="fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-foreground px-4 py-2 text-xs font-bold text-background shadow-lg sm:bottom-6">
+          <Check className="h-4 w-4 text-success" />
+          <span className="max-w-[75vw] truncate">{toast}</span>
         </div>
       )}
     </div>
@@ -1529,10 +1645,36 @@ function ConsultaCard({
   );
 }
 
-const Row = ({ k, v }: { k: string; v?: string | undefined }) => (
-  <div className="flex justify-between gap-4 border-b pb-2 last:border-0">
+const Row = ({
+  k,
+  v,
+  onCopy,
+  copiado,
+}: {
+  k: string;
+  v?: string | undefined;
+  onCopy?: (() => void) | undefined;
+  copiado?: boolean | undefined;
+}) => (
+  <div className="flex items-center justify-between gap-4 border-b pb-2 last:border-0">
     <span className="text-muted-foreground">{k}</span>
-    <span className="text-right font-semibold">{v || "—"}</span>
+    {v && onCopy ? (
+      <button
+        type="button"
+        onClick={onCopy}
+        title={`Toque para copiar ${k.toLowerCase()}`}
+        className="inline-flex items-center gap-1.5 rounded-md px-1.5 py-0.5 text-right font-semibold transition hover:bg-primary/10 hover:text-primary"
+      >
+        <span>{v}</span>
+        {copiado ? (
+          <Check className="h-3.5 w-3.5 shrink-0 text-success" />
+        ) : (
+          <Copy className="h-3.5 w-3.5 shrink-0 opacity-45" />
+        )}
+      </button>
+    ) : (
+      <span className="text-right font-semibold">{v || "—"}</span>
+    )}
   </div>
 );
 
@@ -2064,7 +2206,6 @@ function PuerperioCard({ p, onEncerrar }: { p: Patient; onEncerrar: () => void }
   const [dataPartoManual, setDataPartoManual] = useState(todayISO());
   const st = puerperioStatus(p);
 
-  // Caso a paciente tenha sido marcada como puérpera sem data de parto registrada
   if (!st || !p.puerperio) {
     return (
       <section className="card space-y-3 border-rose-500/40">
